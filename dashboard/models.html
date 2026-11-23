@@ -134,9 +134,13 @@ balance(t)       = balance(t−1) − prepaid(t) − scheduled(t)
 interest(t)      = balance(t−1) × coupon / 12
 reinvested(t)    = reinvested(t−1) + prepaid(t)${M.reinvest_scheduled ? ' + scheduled(t)' : ''}
 reinv income(t)  = reinvested(t−1) × ${reinvLabel()} at the start of month t / 12
-income(t)        = interest(t) + reinv income(t)`;
+income(t)        = interest(t) + reinv income(t)` + (D.asset_funding ? `
+funded(t)        = balance(t−1) + reinvested(t−1)                     (every asset dollar is funded)
+funding cost(t)  = funded(t) × (${SERIES_NAME[D.asset_funding.index]} at the start of month t + spread) / 12
+NII(t)           = income(t) − funding cost(t)                         (spread: dashboard input, default ${D.asset_funding.spread_bp} bp)` : '');
 $('incomeText').innerHTML = `
 <p><b>Interest</b> is the pass-through coupon on the balance still held. <b>Reinvestment income</b> is earned on prepaid principal in a cash-like account at ${reinvLabel()}, reset monthly along each path. A dollar prepaid in month t earns from month t+1 at the rate at the start of that month, and stays reinvested to the end of the horizon. ${M.reinvest_scheduled ? 'Scheduled principal is reinvested the same way.' : '<b>Scheduled principal is not reinvested</b> (a deliberate departure from the whitepaper\'s reference engine, which reinvests all returned principal): it leaves the book.'}</p>
+${D.asset_funding ? `<p><b>Funding and net interest income.</b> The MBS and the reinvested cash are funded in full at ${SERIES_NAME[D.asset_funding.index]} plus a spread, reset monthly on the same rate path; principal that leaves the book repays funding, so the funded balance always equals the assets (on par). Funding cost is linear in the spread and the spread changes no asset cash flow, so each run stores the cost at zero spread and the funded balance for every path and month, and the dashboard applies any spread at once without rerunning. Because the assets are fixed-rate and the funding floats, NII is hurt by <b>rising</b> rates, the opposite tail from gross income.</p>` : ''}
 <p>Why income is at risk: when rates fall, prepayments speed up, so less of the book earns the security coupon and more earns SOFR, which has also fallen. When rates rise, prepayments slow and reinvested cash earns more, but only a little income is gained. That asymmetry is why mean income sits below baseline income and the distribution has a long left tail.</p>`;
 
 $('riskFormula').textContent =
@@ -163,6 +167,7 @@ const A = [
   ['Interest on the security', 'Balance at the start of the month × net coupon / 12', 'Cash coupon, not accounting yield; no payment delay.'],
   ['Scheduled principal', 'Level payment at the WAC over the WAM, one loan per CUSIP', 'Dispersion of rates and terms inside a pool is ignored.'],
   ['Reinvestment', `Prepaid principal at ${reinvLabel()}, from the month after it is received`, M.reinvest_scheduled ? 'All principal is reinvested.' : 'Scheduled principal leaves the book.'],
+  ...(D.asset_funding ? [['Funding', `MBS + reinvested cash at ${SERIES_NAME[D.asset_funding.index]} + spread (default ${D.asset_funding.spread_bp} bp, any value on the dashboard), reset monthly, on par`, 'Matched funding with no term structure: NII carries the full fixed-versus-floating mismatch. The spread moves NII almost one for one and barely moves NII at risk.']] : []),
   ['Prepayment model', esc(M.prepay_desc), esc(M.prepay_source || 'Fitted to Fannie Mae factor files') + '; refit to your own speeds before relying on it.'],
   ['Burnout', Object.entries(M.burnout_source).map(([k, v]) => `${v} ${k === 'file' ? 'from the file' : k === 'estimated' ? 'estimated from rate history' : 'set to zero'}`).join(', '), 'Burnout slows refinancing of seasoned in-the-money pools.'],
   ['Representative outcomes', `${OUT.paths_per_band} paths per outcome (${OUT.band_pct}% band)`, 'Wider bands smooth the cash flows but blur the percentile.'],
@@ -170,7 +175,7 @@ const A = [
 $('assump').innerHTML = A.map(([a, b, c]) => `<tr><td>${a}</td><td>${b}</td><td>${c}</td></tr>`).join('');
 
 const LIM = [
-  '<b>Interest income only, not net interest income.</b> No funding cost, hedges, dollar rolls, fees or taxes.',
+  D.asset_funding ? '<b>Simplified funding.</b> NII funds every asset dollar at ' + SERIES_NAME[D.asset_funding.index] + ' + a spread, reset monthly, on par (UPB): no debt book with term, calls or a mix, no premium funded, no hedges, dollar rolls, fees or taxes. The run history, tail attribution, cohorts, representative outcomes and V8 are on gross income.' : '<b>Interest income only, not net interest income.</b> No funding cost, hedges, dollar rolls, fees or taxes.',
   '<b>Cash coupon, not GAAP income.</b> Premium amortization and discount accretion are left out; if reported income includes them, the engine must add them (whitepaper section 8); the rate paths and EaR method are unaffected.',
   '<b>Stylized reinvestment.</b> Prepaid principal earns 1M SOFR instead of buying new MBS, so reinvested cash carries no prepayment risk of its own.',
   '<b>Calibration uncertainty.</b> Five-year fan width carries estimation error of roughly 20% (V7) and the named calibrations differ materially (V8); the official figure should be read with that range.',
@@ -180,7 +185,7 @@ const LIM = [
   '<b>Rate scenarios cover parallel and curve-shape moves only.</b> No historical replays (2013, 2020, 2022), named combined scenarios, realized-volatility paths or user-drawn paths (the Custom option on the rate card is a drawing preview: nothing is calculated); curve shapes are immediate and at one size. The spread and prepayment overlays apply to the Rate specific view, not to EaR.',
   '<b>A rate scenario says nothing about likelihood.</b> Its percentile in the Monte Carlo distribution is shown beside it; immediate shocks sit deep in the tail at short horizons (whitepaper 11, note on V6).',
   '<b>Whole loans are illustrative and separate.</b> Single-family cohorts in runoff with constant monthly delinquency transitions (averages, not a fitted credit model) and house prices and unemployment on a fixed baseline, so expected losses do not respond to rate scenarios. Cash coupon only (no discount accretion or CECL allowance); not netted into income or EaR (README 5c).',
-  '<b>Liabilities are separate for now.</b> Funding cost (Liabilities view) is not netted into income or EaR, and the debt balance does not follow the assets. It counts contractual coupons only (no discount amortization, hedge accounting or swaps) under a rule-based funding policy (constant balance, starting mix, one call rule) at assumed new-issue spreads; the sample book is bucketed from public filings (README 5b).',
+  '<b>The debt book is separate for now.</b> Its funding cost (Liabilities view) is not used for NII, and the debt balance does not follow the assets. It counts contractual coupons only (no discount amortization, hedge accounting or swaps) under a rule-based funding policy (constant balance, starting mix, one call rule) at assumed new-issue spreads; the sample book is bucketed from public filings (README 5b).',
   '<b>History is a mock-up until real month-end runs accumulate.</b> Mock points use real rates and baselines but today\'s CUSIPs, and the current calibration.',
   '<b>Data quality is the user\'s responsibility.</b> The model trusts the portfolio file after the range checks in <code>run_model.py validate</code>.',
 ];

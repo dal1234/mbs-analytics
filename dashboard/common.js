@@ -53,9 +53,11 @@ function header(page){
     + `<tr><td>Baseline</td><td>${esc(D.rate_model.record.baseline.description)}</td></tr>`
     + `<tr><td>Volatility</td><td>${esc((m.setup || {}).vol_description || 'Historical (official)')}</td></tr>`
     + `<tr><td>Prepayment</td><td>${esc(D.model.prepay_desc)}</td></tr>`
-    + `<tr><td>Reinvestment</td><td>${D.model.reinvest_scheduled ? 'Prepaid and scheduled principal' : 'Prepaid principal'} earns ${reinvLabel()}</td></tr></tbody></table>`
+    + `<tr><td>Reinvestment</td><td>${D.model.reinvest_scheduled ? 'Prepaid and scheduled principal' : 'Prepaid principal'} earns ${reinvLabel()}</td></tr>`
+    + (D.asset_funding ? `<tr><td>Funding</td><td>MBS + reinvested cash funded at <span class="fspv">${esc(SERIES_NAME[D.asset_funding.index])} + ${D.asset_funding.spread_bp} bp</span>, reset monthly (spread: input on the Income risk page; default ${D.asset_funding.spread_bp} bp)</td></tr>` : '')
+    + `</tbody></table>`
     + `<h3>Checks</h3><table><tbody><tr><td><span class="d ${worst}"></span>This run</td><td><a href="models.html#checks">${n('PASS')} pass · ${n('WATCH')} watch · ${n('FAIL')} fail · ${n('INFO')} info</a></td></tr></tbody></table>`
-    + `<h3>Known limits</h3><div>Asset side only: interest on the securities plus reinvestment at ${reinvLabel()}; no funding, hedges, premium or discount amortization. EaR depends on the calibration (see the range on the risk page). <a href="models.html#limits">All limits</a></div>`
+    + `<h3>Known limits</h3><div>${D.asset_funding ? `NII uses matched funding at ${esc(SERIES_NAME[D.asset_funding.index])} + a spread on par: no debt book, hedges, premium or discount amortization.` : `Asset side only: interest on the securities plus reinvestment at ${reinvLabel()}; no funding, hedges, premium or discount amortization.`} EaR depends on the calibration (see the range on the risk page). <a href="models.html#limits">All limits</a></div>`
     + `</div></div></div></div>`;
   wirePopover(); wireTips();
 }

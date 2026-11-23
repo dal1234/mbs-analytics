@@ -4,24 +4,47 @@
 <link rel="stylesheet" href="styles.css">
 <script src="data.js"></script>
 <script src="common.js"></script>
+<script src="nii.js"></script>
 <script src="scenarios.js"></script>
 <script src="liabilities.js"></script>
 <script src="wholeloans.js"></script>
 <script src="roadmap.js"></script>
+<script src="niiview.js"></script>
 </head><body>
 <div id="top"></div>
 <script>if (window.DATA) header('index.html');</script>
 <div class="subnav"><div class="in"><span class="lbl">Horizon</span><div class="grp" id="hzBtns" role="group" aria-label="Income horizon"></div>
- <span class="lbl" style="margin-left:8px">Income</span><div class="grp" id="msBtns" role="group" aria-label="Cumulative or annual income"></div><span class="grp" id="folGrp" hidden><span class="lbl" style="margin-left:8px">Following</span><select id="followSel" aria-label="Scenario to follow" onchange="FOCUS=null;setFocus(this.value||null)"></select></span><span class="hint" id="hzHint"></span></div></div>
+ <span class="lbl" style="margin-left:8px">Income</span><div class="grp" id="msBtns" role="group" aria-label="Cumulative or annual income"></div><span class="grp" id="metGrp" hidden><span class="lbl" style="margin-left:8px">Measure</span><span class="grp" id="metBtns" role="group" aria-label="Measure shown in the views"></span></span><span class="grp fspin" id="fspGrp" hidden><label class="lbl" for="fspIn" style="margin-left:8px">Funding</label><span class="fsidx" id="fspIdx"></span><input id="fspIn" type="number" inputmode="decimal" step="5" aria-describedby="fspHelp"><span class="lbl">bp</span><button type="button" class="dl" id="fspReset" hidden></button><span id="fspHelp" hidden>Funding spread over the index in basis points; every figure updates as you type.</span></span><span class="grp" id="folGrp" hidden><span class="lbl" style="margin-left:8px">Following</span><select id="followSel" aria-label="Scenario to follow" onchange="FOCUS=null;setFocus(this.value||null)"></select></span><span class="hint" id="hzHint"></span></div></div>
 <div class="wrap">
-<div class="kpis" id="kpis"></div>
+<div id="kpis"></div>
 <div id="setupNote" hidden></div>
 <div class="vtabs" role="tablist" aria-label="Views" id="viewBar">
+ <button type="button" role="tab" class="vtab" id="vt-nii" data-view="nii" aria-controls="view-nii" aria-selected="false" tabindex="-1">Net interest income<span class="vs" id="vtNiiSub">income − funding cost</span></button>
  <button type="button" role="tab" class="vtab" id="vt-rate" data-view="rate" aria-controls="view-rate" aria-selected="false" tabindex="-1">Rate specific<span class="vs">deterministic scenarios on the same engine</span></button>
  <button type="button" role="tab" class="vtab" id="vt-ear" data-view="ear" aria-controls="view-ear" aria-selected="false" tabindex="-1">Earnings at risk<span class="vs" id="vtEarSub">Monte Carlo</span></button>
- <button type="button" role="tab" class="vtab" id="vt-liab" data-view="liab" aria-controls="view-liab" aria-selected="false" tabindex="-1">Liabilities<span class="vs">debt book and funding cost · separate for now</span></button>
+ <button type="button" role="tab" class="vtab" id="vt-liab" data-view="liab" aria-controls="view-liab" aria-selected="false" tabindex="-1">Liabilities<span class="vs">debt book · separate from NII for now</span></button>
  <button type="button" role="tab" class="vtab" id="vt-wl" data-view="wl" aria-controls="view-wl" aria-selected="false" tabindex="-1">Whole loans<span class="vs">single family · runoff · illustrative</span></button>
  <button type="button" role="tab" class="vtab" id="vt-tgt" data-view="tgt" aria-controls="view-tgt" aria-selected="false" tabindex="-1">Target state<span class="vs">full analytics suite · progress</span></button>
+</div>
+
+<div class="view" id="view-nii" role="tabpanel" aria-labelledby="vt-nii" hidden>
+<div class="infonote" id="niiLine"></div>
+<div class="card stackc" id="isCard"><div><h2 id="isTitle">Income statement<i class="i" tabindex="0" data-tip="The scenario you follow (the base when none), year by year: income on the MBS and reinvested cash, the cost of funding all of it at the index plus your spread, and the difference, net interest income. Yield, cost and NIM are on the average funded balance, annualised. Rows in the selected horizon are shaded.">i</i></h2><div class="sub" id="isSub"></div></div>
+ <div style="overflow-x:auto"><table class="g isr"><thead id="isHead"></thead><tbody id="isBody"></tbody></table></div>
+ <div class="note" id="isNote"></div></div>
+<div class="card stackc" id="pnlCard"><div><h2 id="pnlTitle">Monthly income, funding cost and NII<i class="i" tabindex="0" data-tip="Income above the axis (coupon and reinvestment), funding cost below it (at the index and the spread), and NII as the line. Hover a month for the numbers.">i</i></h2><div class="sub" id="pnlSub"></div></div>
+ <div id="pnlChart"></div><div class="legend" id="pnlLegend"></div></div>
+<div class="row">
+ <div class="card stackc" id="nrCard"><div><h2 id="nrTitle">Risk: gross income, funding cost and NII<i class="i" tabindex="0" data-tip="The official Monte Carlo paths for all three lines. For income and NII the risk is a shortfall below the baseline (5th and 1st percentiles); for funding cost it is a cost above the baseline (95th and 99th percentiles). Gross income figures are the run's own (bootstrap intervals); funding cost and NII are recomputed for your spread (order-statistic intervals).">i</i></h2><div class="sub" id="nrSub"></div></div>
+  <div style="overflow-x:auto"><table class="g"><thead><tr><th></th><th>Baseline</th><th>Mean</th><th>Adverse 1 in 20</th><th>At risk 95%</th><th>bp/yr of assets</th><th>At risk 99%</th><th>Exp. shortfall 95%</th></tr></thead><tbody id="nrBody"></tbody></table></div>
+  <div class="note" id="nrNote"></div></div>
+ <div class="card stackc" id="spCard"><div><h2 id="spTitle">Funding spread sensitivity<i class="i" tabindex="0" data-tip="Baseline NII and NII at risk at other funding spreads, recomputed instantly from the same paths. Click a row to use that spread everywhere.">i</i></h2><div class="sub" id="spSub"></div></div>
+  <div style="overflow-x:auto"><table class="g"><thead><tr><th>Funding</th><th>Funding cost</th><th>Baseline NII</th><th>NIM</th><th>P5 NII</th><th>NII at risk 95%</th></tr></thead><tbody id="spBody"></tbody></table></div>
+  <div class="note" id="spNote"></div></div>
+</div>
+<div class="card stackc" id="nsCard"><div><h2 id="nsTitle">By scenario<i class="i" tabindex="0" data-tip="Every rate scenario of the Rate specific view split into gross income, funding cost and NII over the selected horizon, with the change against the base and the scenario's place in the Monte Carlo distribution of NII. Click a row to follow it.">i</i></h2><div class="sub" id="nsSub"></div></div>
+ <div style="overflow-x:auto"><table class="g"><thead><tr><th>Scenario</th><th>Gross income</th><th>Funding cost</th><th>NII</th><th>NIM</th><th>Δ gross income</th><th>Δ funding cost</th><th>Δ NII</th><th>NII in MC</th></tr></thead><tbody id="nsBody"></tbody></table></div>
+ <div class="note">More: the <b>Rate specific</b> view with the measure set to NII splits each change into prepayment, reinvestment-rate and funding parts; the <b>Earnings at risk</b> view shows the full NII distribution. Every scenario, month and path is in <code>outputs/scenario_*.csv</code>, <code>mc_path_nii.csv</code> and <code>ear_by_horizon_nii.csv</code> (at the configured spread).</div></div>
 </div>
 
 <div class="view" id="view-rate" role="tabpanel" aria-labelledby="vt-rate" hidden>
@@ -32,7 +55,7 @@
   <div class="grp" id="rateTenLbl"><div class="lbl" style="width:90px" id="rateTenTxt">Rate shown</div><div class="grp" id="rateTenors" role="group" aria-label="Rate to display"></div></div>
   <div id="rateChart"></div>
   <div class="note" id="rateNote"></div></div>
- <div class="card stackc" id="gridCard"><div><h2>Income sensitivity grid<i class="i" tabindex="0" data-tip="Income by year for every scenario, the total over the selected horizon and its change against the base. The base is the EaR baseline, so this grid and the EaR view share one reference. Overlays re-run every scenario with a mortgage spread and a prepayment multiplier.">i</i></h2><div class="sub sub2" id="gridSub"></div></div>
+ <div class="card stackc" id="gridCard"><div><h2 id="gridTitle">Income sensitivity grid<i class="i" tabindex="0" data-tip="Income by year for every scenario, the total over the selected horizon and its change against the base. The base is the EaR baseline, so this grid and the EaR view share one reference. Overlays re-run every scenario with a mortgage spread and a prepayment multiplier.">i</i></h2><div class="sub sub2" id="gridSub"></div></div>
   <div class="ovs" id="overlays"></div>
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:12px" id="ovBase"></span><span class="grp"><button type="button" class="dl" id="gridAll" onclick="CALL=!CALL;renderRate()"></button><button type="button" class="dl" onclick="gridCsv()">Download CSV</button></span></div>
   <div style="overflow-x:auto"><table class="g"><thead id="gridHead"></thead><tbody id="grid"></tbody></table></div></div>
@@ -42,13 +65,13 @@
 <div class="card stackc" id="tsCard"><div><h2 id="tsTitle">Monthly income<i class="i" tabindex="0" data-tip="Income each month on the scenario you follow (the base when none): coupon on the held CUSIPs and income on reinvested prepaid principal. The line is total income; the dashed line is the base.">i</i></h2><div class="sub" id="tsSub"></div></div>
  <div id="tsChart"></div><div class="legend" id="tsLegend"></div><div class="tiles" id="tsTiles"></div></div>
 <div class="row">
- <div class="card stackc" id="stackCard"><div><h2>Income by scenario<i class="i" tabindex="0" data-tip="Coupon and reinvestment income over the selected horizon in each scenario, on one scale.">i</i></h2><div class="sub" id="stackSub"></div></div>
-  <div class="legend"><span><span class="sw" style="background:#1F4E8C"></span>Coupon</span><span><span class="sw" style="background:#8FB0DC"></span>Reinvestment</span><span style="margin-left:auto;color:#5B6572">Income · Δ vs base, $m</span></div>
+ <div class="card stackc" id="stackCard"><div><h2 id="stackTitle">Income by scenario<i class="i" tabindex="0" data-tip="Coupon and reinvestment income over the selected horizon in each scenario, on one scale.">i</i></h2><div class="sub" id="stackSub"></div></div>
+  <div class="legend" id="stackLegend"></div>
   <div id="stack" style="display:flex;flex-direction:column;gap:4px"></div></div>
  <div class="card stackc" id="driversCard"><div><h2>Drivers — prepayment speed and reinvestment rate<i class="i" tabindex="0" data-tip="The two channels through which rates move income in this engine: prepayment speed (from the mortgage rate) and the rate earned on reinvested principal.">i</i></h2><div class="sub" id="driversSub"></div></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px"><div id="chartCpr"></div><div id="chartReinv"></div></div></div>
 </div>
-<div class="card stackc" id="atCard"><div><h2 id="atTitle">Why income moves<i class="i" tabindex="0" data-tip="Each scenario's change against the base, split by moving one rate at a time: the scenario mortgage rate alone (prepayments: coupon lost and extra principal reinvested at the base rate), the scenario reinvestment rate alone, and the interaction (changed prepayments reinvested at the changed rate). The parts add up exactly.">i</i></h2><div class="sub">$m · follows the scenario you pick (default: the worst at this horizon) · the parts add up to the total</div></div>
+<div class="card stackc" id="atCard"><div><h2 id="atTitle">Why income moves<i class="i" tabindex="0" data-tip="Each scenario's change against the base, split by moving one rate at a time: the scenario mortgage rate alone (prepayments: coupon lost and extra principal reinvested at the base rate), the scenario reinvestment rate alone, and the interaction (changed prepayments reinvested at the changed rate). The parts add up exactly.">i</i></h2><div class="sub" id="atSub">$m · follows the scenario you pick (default: the worst at this horizon) · the parts add up to the total</div></div>
  <div id="atBars"></div>
  <details><summary class="lbl" style="cursor:pointer">All scenarios</summary><div style="overflow-x:auto"><table class="g" style="margin-top:8px"><thead id="atHead"></thead><tbody id="atTable"></tbody></table></div></details></div>
 
@@ -58,7 +81,7 @@
  <div class="legend" id="cashLegend"></div></div>
 <div class="row">
  <div class="card stackc" id="byyearCard"><div><h2 id="byyearTitle">By year<i class="i" tabindex="0" data-tip="The scenario you follow, year by year. Rows in the selected horizon are shaded.">i</i></h2><div class="sub">$m · balances at the start and end of each year</div></div>
-  <div style="overflow-x:auto"><table class="g"><thead><tr><th>Year</th><th>Begin UPB</th><th>End UPB</th><th>Sched</th><th>Prepaid</th><th>CPR</th><th>Coupon</th><th>Reinvest</th><th>Income</th><th>Cum.</th><th>Δ vs base</th></tr></thead><tbody id="byyear"></tbody></table></div></div>
+  <div style="overflow-x:auto"><table class="g"><thead id="byyearHead"></thead><tbody id="byyear"></tbody></table></div></div>
  <div class="card stackc" id="wfCard"><div><h2 id="wfTitle">Cash flows<i class="i" tabindex="0" data-tip="Where the cash goes over the selected horizon, base against the scenario you follow (default: the worst). Coupon and reinvestment income are income; prepaid principal is reinvested; scheduled principal leaves the book.">i</i></h2><div class="sub">$m · the selected horizon</div></div>
   <div style="overflow-x:auto"><table class="g"><thead><tr><th>Line</th><th>Base</th><th id="wfS">Scenario</th><th>Δ</th></tr></thead><tbody id="waterfall"></tbody></table></div></div>
 </div>
@@ -69,7 +92,7 @@
 </div>
 
 <div class="view" id="view-liab" role="tabpanel" aria-labelledby="vt-liab" hidden>
-<div class="infonote"><b>Separate from asset income for now.</b> Interest expense on the debt book along the same rate scenarios and Monte Carlo paths as the other views. It is not netted into income or EaR yet; the Rate specific and Earnings at risk views are unchanged.</div>
+<div class="infonote"><b>Separate from NII for now.</b> Interest expense on a debt book (maturities, calls, new issues) along the same rate scenarios and Monte Carlo paths as the other views. Net interest income on the other views uses a simpler funding assumption instead: every dollar of MBS and reinvested cash funded at <span class="fspv"></span>, reset monthly. This view is not netted into them.</div>
 <div class="card stackc" id="lbCard"><div><h2>Debt book<i class="i" tabindex="0" data-tip="The debt file in funding.file (config/model.yaml): one row per instrument or bucket, with type, face, coupon or spread, maturity and first call date.">i</i></h2><div class="sub" id="lbSrc"></div></div>
  <div class="tiles" id="lbTiles"></div>
  <div class="row rowbk" style="align-items:start">
@@ -142,8 +165,8 @@
  <div class="legend" id="cfLegend"></div>
  <div><div class="lbl" id="cfDiffLbl" style="margin-top:6px"></div><div id="cfDiff"></div><div class="legend" id="cfDiffLegend"></div></div>
  <div class="row" style="gap:20px">
-  <div style="overflow-x:auto"><div class="lbl" style="margin-bottom:4px" id="cfYearLbl"></div><table class="g"><thead><tr><th>Year</th><th>Coupon $m</th><th>Reinvest $m</th><th>Income $m</th><th>Prepaid $m</th><th>Sched $m</th><th>End UPB $bn</th><th>CPR</th><th>SOFR</th><th>30y mtg</th></tr></thead><tbody id="cfYears"></tbody></table></div>
-  <div style="overflow-x:auto"><div class="lbl" style="margin-bottom:4px" id="cfCmpLbl"></div><table class="g"><thead><tr><th>Outcome</th><th>Coupon $m</th><th>Reinvest $m</th><th>Income $m</th><th>Δ vs baseline</th><th>Reinv. share</th><th>Avg CPR</th></tr></thead><tbody id="cfCmp"></tbody></table></div>
+  <div style="overflow-x:auto"><div class="lbl" style="margin-bottom:4px" id="cfYearLbl"></div><table class="g"><thead id="cfYearsHead"></thead><tbody id="cfYears"></tbody></table></div>
+  <div style="overflow-x:auto"><div class="lbl" style="margin-bottom:4px" id="cfCmpLbl"></div><table class="g"><thead id="cfCmpHead"></thead><tbody id="cfCmp"></tbody></table></div>
  </div>
  <div class="note" id="cfNote"></div></div>
 </div>
@@ -156,16 +179,17 @@
 <div class="tabpanel" role="tabpanel" id="tp-bl" aria-labelledby="tab-bl" hidden>
 <div class="card stackc" id="blCard"><div><h2 id="blTitle">Baseline by month<i class="i" tabindex="0" data-tip="The portfolio on the baseline rate path, month by month. Balances are at the start of the month: the balance that month's income is earned on. MBS income is UPB × the pass-through coupon; the WAC is the borrowers' rate and drives prepayment only. Prepaid principal is reinvested at 1M SOFR from the month after it prepays; scheduled principal is not reinvested.">i</i></h2><div class="sub" id="blSub"></div></div>
  <div class="grp"><div class="lbl" style="width:90px">Rows</div><div class="grp" id="blBtns" role="group" aria-label="Rows shown"></div><button type="button" class="dl" id="blCsv">Download CSV</button></div>
- <div class="blwrap"><table class="g bl"><thead><tr><th>Month</th><th>MBS UPB $m</th><th>WAC</th><th>Coupon</th><th>UPB earning SOFR $m</th><th>1M SOFR</th><th>MBS income $m</th><th>SOFR income $m</th><th>Total income $m</th></tr></thead><tbody id="blBody"></tbody></table></div>
+ <div class="blwrap"><table class="g bl"><thead id="blHead"></thead><tbody id="blBody"></tbody></table></div>
  <div class="note" id="blNote"></div></div>
 </div>
 <div class="tabpanel" role="tabpanel" id="tp-hz" aria-labelledby="tab-hz" hidden>
 <div class="card stackc" id="hzCard"><div><h2 id="hzTitle">Earnings at risk by horizon<i class="i" tabindex="0" data-tip="Shortfall = baseline income minus the 5th (or 1st) percentile of simulated income, from the official Monte Carlo run, with a bootstrap interval on the 95% figure. Click a row to switch the page to that year.">i</i></h2><div class="sub" id="hzSub"></div></div>
- <div style="overflow-x:auto"><table class="g"><thead><tr><th>Year</th><th>Baseline</th><th>Mean</th><th>Mean − baseline</th><th>P5 income</th><th>EaR 95%</th><th>% of baseline</th><th>95% interval</th><th>EaR 99%</th><th>Exp. shortfall 95%</th><th>Calibration range</th></tr></thead><tbody id="hzTable"></tbody></table></div>
+ <div style="overflow-x:auto"><table class="g"><thead id="hzHead"></thead><tbody id="hzTable"></tbody></table></div>
  <div class="note" id="hzNote"></div></div>
 </div>
 <div class="tabpanel" role="tabpanel" id="tp-hist" aria-labelledby="tab-hist" hidden>
 <div class="card stackc" id="histCard"><div><h2 id="histTitle">Earnings at risk over time</h2><div class="sub" id="histSub"></div></div>
+ <div class="infonote" id="histGross" hidden></div>
  <div id="histMock"></div>
  <div id="histChart"></div>
  <div class="legend" id="histLegend"></div>
@@ -243,27 +267,29 @@ function renderFan(){
 // ---------------------------------------------------------------- distribution
 // immediate parallel shocks (rate-specific view) placed on the distribution of the same horizon
 const shockMarks = () => RSD ? [['PAR_DN200', '−200'], ['PAR_DN100', '−100'], ['PAR_UP100', '+100'], ['PAR_UP200', '+200']]
-  .filter(([id]) => RSC[id]).map(([id, l]) => ({id, l, v: hinc(id, true), p: RSD.mc_pct[id][MS][HZ - 1]})) : [];
+  .filter(([id]) => RSC[id]).map(([id, l]) => ({id, l, v: hinc(id, true), p: mcp(id)})) : [];
+const advK = () => MET === 'fund' ? '95' : '5';                 // the adverse percentile: P95 of a cost, P5 of income
+const pctNm = x => x == null || !isFinite(x) || Math.abs(x) > 9.995 ? 'n/m' : pctOf(x);   // % of a baseline near zero is not meaningful
 function earHist(e, n, W, H){ const mk = shockMarks(), L = 10, Rr = 10, T = 26, Bm = mk.length ? 46 : 30, hs = e.hist, ed = e.edges, hm = Math.max(...hs), q = e.pct, f = v => fv(v, 0), c95 = e.conf['95'];
-  const lo = Math.min(ed[0], e.baseline), hi = Math.max(ed[ed.length - 1], e.baseline);
+  const dir = e.dir || 1, ak = advK(), lo = Math.min(ed[0], e.baseline), hi = Math.max(ed[ed.length - 1], e.baseline);
   const X = v => L + (W - L - Rr) * (v - lo) / (hi - lo), bw = (X(ed[1]) - X(ed[0]));
-  const col = (a, b) => { const m = (a + b) / 2; return m < q['5'] ? '#B23434' : m > q['95'] ? '#C9D1DA' : (m >= q['25'] && m <= q['75']) ? '#4F7FBF' : '#8FB0DC'; };
+  const col = (a, b) => { const m = (a + b) / 2; return (dir > 0 ? m < q['5'] : m > q['95']) ? '#B23434' : (dir > 0 ? m > q['95'] : m < q['5']) ? '#C9D1DA' : (m >= q['25'] && m <= q['75']) ? '#4F7FBF' : '#8FB0DC'; };
   let g = hs.map((h, i) => `<rect x="${(X(ed[i]) + 1).toFixed(1)}" y="${(T + (H - T - Bm) * (1 - h / hm)).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${((H - T - Bm) * h / hm).toFixed(1)}" fill="${col(ed[i], ed[i + 1])}"><title>${f(ed[i])}–${f(ed[i + 1])} $m: ${h} paths</title></rect>`).join('');
-  for (const [v, lab, c, d] of [[q['5'], 'P5', '#B23434', '3 3'], [q['50'], 'Median', '#15202B', ''], [e.baseline, 'Baseline', PURPLE, '5 3']]) { const x = X(v).toFixed(1);
-    g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - Bm}" stroke="${c}" stroke-width="${lab === 'P5' ? 1 : 1.5}" stroke-dasharray="${d}"/>`; }
-  spread([[q['5'], 'P5', '#B23434'], [q['50'], 'Median', '#15202B'], [e.baseline, 'Base', PURPLE]].map(([v, l, c]) => ({t: `${l} ${f(v)}`, c, y: X(v)})), 64, L, W - Rr)
+  for (const [v, lab, c, d] of [[q[ak], 'P' + ak, '#B23434', '3 3'], [q['50'], 'Median', '#15202B', ''], [e.baseline, 'Baseline', PURPLE, '5 3']]) { const x = X(v).toFixed(1);
+    g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - Bm}" stroke="${c}" stroke-width="${lab === 'P' + ak ? 1 : 1.5}" stroke-dasharray="${d}"/>`; }
+  spread([[q[ak], 'P' + ak, '#B23434'], [q['50'], 'Median', '#15202B'], [e.baseline, 'Base', PURPLE]].map(([v, l, c]) => ({t: `${l} ${f(v)}`, c, y: X(v)})), 64, L, W - Rr)
     .forEach(l => { g += `<text x="${l.y.toFixed(1)}" y="${H - Bm + 12}" text-anchor="middle" style="fill:${l.c}">${l.t}</text>`; });
-  const xb = X(e.baseline), x5 = X(q['5']);
+  const xb = X(e.baseline), x5 = X(q[ak]);
   g += `<line x1="${x5.toFixed(1)}" x2="${xb.toFixed(1)}" y1="${T - 8}" y2="${T - 8}" stroke="#B23434"/><line x1="${xb.toFixed(1)}" x2="${xb.toFixed(1)}" y1="${T - 12}" y2="${T - 4}" stroke="#B23434"/><line x1="${x5.toFixed(1)}" x2="${x5.toFixed(1)}" y1="${T - 12}" y2="${T - 4}" stroke="#B23434"/>`
-    + `<text x="${((x5 + xb) / 2).toFixed(1)}" y="${T - 13}" text-anchor="middle" style="fill:#B23434;font-weight:600">EaR 95%: $${f(c95.shortfall)}m (${pctOf(c95.shortfall_pct)})</text>`
-    + `<text x="${L}" y="${H - 3}">${hlab()} income, $m · ${n} paths · red = below P5${mk.length ? ' · ◆ immediate parallel shocks (bp)' : ''}</text>`;
+    + `<text x="${((x5 + xb) / 2).toFixed(1)}" y="${T - 13}" text-anchor="middle" style="fill:#B23434;font-weight:600">${atRisk(MET)} 95%: $${f(c95.shortfall)}m${MET === 'nii' ? '' : ` (${pctNm(c95.shortfall_pct)})`}</text>`
+    + `<text x="${L}" y="${H - 3}">${hlab()} ${mword()}, $m · ${n} paths · red = ${dir > 0 ? 'below P5' : 'above P95'}${mk.length ? ' · ◆ immediate parallel shocks (bp)' : ''}</text>`;
   // shocks outside the simulated range sit at the edge with an arrow, so they do not squash the histogram
   const mx = mk.map(m => { const x = X(m.v), off = x < L ? -1 : x > W - Rr ? 1 : 0; return {...m, x: Math.min(Math.max(x, L + 4), W - Rr - 4), off}; });
   mx.forEach(m => { const x = m.x.toFixed(1);
     if (!m.off) g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - Bm}" stroke="#D9772B" stroke-dasharray="1 2"/>`;
-    g += `<path d="M${x} ${H - Bm - 4} l4 4 l-4 4 l-4 -4 z" fill="#D9772B"><title>${m.l} bp immediate: ${hlab()} income $${f(m.v)}m, ${pctl(m.p)} of the simulated distribution${m.off ? ' (off the chart scale)' : ''}</title></path>`; });
+    g += `<path d="M${x} ${H - Bm - 4} l4 4 l-4 4 l-4 -4 z" fill="#D9772B"><title>${m.l} bp immediate: ${hlab()} ${mword()} $${f(m.v)}m, ${pctl(m.p)} of the simulated distribution${m.off ? ' (off the chart scale)' : ''}</title></path>`; });
   spread(mx.map(m => ({t: m.off < 0 ? '‹ ' + m.l : m.off > 0 ? m.l + ' ›' : m.l, y: m.x})), 32, L + 14, W - Rr - 14).forEach(l => { g += `<text x="${l.y.toFixed(1)}" y="${H - Bm + 26}" text-anchor="middle" style="fill:#A84F15">${l.t}</text>`; });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of ${hlab()} income across ${n} Monte Carlo paths, with the baseline">${g}</svg>`; }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Distribution of ${hlab()} ${mword()} across ${n} Monte Carlo paths, with the baseline">${g}</svg>`; }
 
 // ---------------------------------------------------------------- monthly cash flows by outcome
 const cprOf = (r, a, b) => { let pre = 0, ex = 0; for (let i = a; i < b; i++) { pre += r.prepaid[i]; ex += r.end_upb[i] + r.prepaid[i]; } return ex > 0 ? 100 * (1 - Math.pow(1 - pre / ex, 12)) : 0; };
@@ -307,15 +333,18 @@ function renderCF(){
     $('cfDiffLbl').textContent = 'Difference vs the baseline, $m per month' + (OC === 'baseline' ? ' · pick an outcome to split its difference into coupon and reinvestment' : ` · bars split the ${qlab(OC)} difference into coupon and reinvestment`);
     $('cfDiffLegend').innerHTML = (OC === 'baseline' ? '' : `<span><span class="sw" style="background:#1F4E8C"></span>Coupon vs baseline</span><span><span class="sw" style="background:#8FB0DC"></span>Reinvestment vs baseline</span>`)
       + '<span>Lines: total income vs baseline for each outcome</span>'; }
-  const yr = [];
+  const yr = [], hasF = FON && !!r.fund_bal, fsum = (x, a, b) => { let t = 0; for (let i = a; i < b; i++) t += fcost(x.fund_cost0[i], x.fund_bal[i]); return t; };
+  $('cfYearsHead').innerHTML = `<tr><th>Year</th><th>Coupon $m</th><th>Reinvest $m</th><th>${hasF ? 'Gross' : 'Income'} $m</th>${hasF ? '<th>Funding $m</th><th>NII $m</th>' : ''}<th>Prepaid $m</th><th>Sched $m</th><th>End UPB $bn</th><th>CPR</th><th>SOFR</th><th>30y mtg</th></tr>`;
   for (let y = 0; y < Math.ceil(n / 12); y++) { const a = 12 * y, b = Math.min(n, a + 12), sum = k => r[k].slice(a, b).reduce((s, v) => s + v, 0), avg = k => sum(k) / (b - a);
-    yr.push(`<tr><td>Y${(s0 / 12) + y + 1}</td><td>${fv(sum('interest'))}</td><td>${fv(sum('reinv'))}</td><td><b>${fv(sum('income'))}</b></td><td>${fv(sum('prepaid'), 0)}</td><td>${fv(sum('sched'), 0)}</td><td>${num(r.end_upb[b - 1] / 1e9, 2)}</td><td>${fp(cprOf(r, a, b))}</td><td>${fp(avg('sofr'), 2)}</td><td>${fp(avg('mtg'), 2)}</td></tr>`); }
+    yr.push(`<tr><td>Y${(s0 / 12) + y + 1}</td><td>${fv(sum('interest'))}</td><td>${fv(sum('reinv'))}</td><td><b>${fv(sum('income'))}</b></td>${hasF ? `<td>${fv(fsum(r, a, b))}</td><td><b>${fv(sum('income') - fsum(r, a, b))}</b></td>` : ''}<td>${fv(sum('prepaid'), 0)}</td><td>${fv(sum('sched'), 0)}</td><td>${num(r.end_upb[b - 1] / 1e9, 2)}</td><td>${fp(cprOf(r, a, b))}</td><td>${fp(avg('sofr'), 2)}</td><td>${fp(avg('mtg'), 2)}</td></tr>`); }
   $('cfYears').innerHTML = yr.join(''); $('cfYearLbl').textContent = `${qlab(OC)} by year`;
-  const tot = (x, k) => x[k].reduce((s, v) => s + v, 0), bt = tot(B0, 'income');
-  $('cfCmp').innerHTML = [...keys, 'baseline'].map(q => { const x = q === 'baseline' ? B0 : R[q], t = tot(x, 'income'), cp = cprOf(x, 0, n);
-    return `<tr class="click${q === OC ? ' on' : ''}${q === 'baseline' ? ' base' : ''}" onclick="OC='${q}';renderCF();renderMetric()"><td>${qlab(q)}</td><td>${fv(tot(x, 'interest'), 0)}</td><td>${fv(tot(x, 'reinv'), 0)}</td><td><b>${fv(t, 0)}</b></td><td>${q === 'baseline' ? '—' : cell(t - bt, 0)}</td><td>${fp(100 * tot(x, 'reinv') / t)}</td><td>${fp(cp)}</td></tr>`; }).join('');
-  $('cfCmpLbl').textContent = `All outcomes, ${hlab()} totals`;
-  $('cfNote').textContent = `In weak outcomes, falling rates speed up prepayments: less of the book earns the coupon and more is reinvested at a lower SOFR. Each outcome's total is close to, but not exactly, that percentile (the median band totals ${fm(R['50'].total)} vs a median of ${fm(R['50'].pctl)}). Month-by-month values for every outcome, the baseline, measure and year are in outputs/outcome_monthly.csv; CUSIP-level detail in outputs/cusip_monthly_*.csv.`; }
+  const tot = (x, k) => x[k].reduce((s, v) => s + v, 0), bt = tot(B0, 'income'), bn = hasF ? bt - fsum(B0, 0, n) : 0;
+  $('cfCmpHead').innerHTML = `<tr><th>Outcome</th><th>Coupon $m</th><th>Reinvest $m</th><th>${hasF ? 'Gross' : 'Income'} $m</th><th>Δ vs baseline</th>${hasF ? '<th>Funding $m</th><th>NII $m</th><th>Δ NII</th>' : ''}<th>Reinv. share</th><th>Avg CPR</th></tr>`;
+  $('cfCmp').innerHTML = [...keys, 'baseline'].map(q => { const x = q === 'baseline' ? B0 : R[q], t = tot(x, 'income'), cp = cprOf(x, 0, n), fc = hasF ? fsum(x, 0, n) : 0;
+    return `<tr class="click${q === OC ? ' on' : ''}${q === 'baseline' ? ' base' : ''}" onclick="OC='${q}';renderCF();renderMetric()"><td>${qlab(q)}</td><td>${fv(tot(x, 'interest'), 0)}</td><td>${fv(tot(x, 'reinv'), 0)}</td><td><b>${fv(t, 0)}</b></td><td>${q === 'baseline' ? '—' : cell(t - bt, 0)}</td>`
+      + (hasF ? `<td>${fv(fc, 0)}</td><td><b>${fv(t - fc, 0)}</b></td><td>${q === 'baseline' ? '—' : cell(t - fc - bn, 0)}</td>` : '') + `<td>${fp(100 * tot(x, 'reinv') / t)}</td><td>${fp(cp)}</td></tr>`; }).join('');
+  $('cfCmpLbl').textContent = `All outcomes, ${hlab()} totals` + (hasF ? ` · funding at ${fsLabel()}` : '');
+  $('cfNote').textContent = (hasF ? `Outcomes are ranked by gross income, so their funding cost and NII are those of the gross-income percentiles, not NII percentiles (rising rates help gross income but hurt NII when funding floats). ` : '') + `In weak outcomes, falling rates speed up prepayments: less of the book earns the coupon and more is reinvested at a lower SOFR. Each outcome's total is close to, but not exactly, that percentile (the median band totals ${fm(R['50'].total)} vs a median of ${fm(R['50'].pctl)}). Month-by-month values for every outcome, the baseline, measure and year are in outputs/outcome_monthly.csv; CUSIP-level detail in outputs/cusip_monthly_*.csv.`; }
 
 // ---------------------------------------------------------------- metric by outcome and period
 let MX = 'cpr';
@@ -339,6 +368,8 @@ function renderMetric(){
 
 // ---------------------------------------------------------------- history
 function renderHistory(){
+  $('histGross').hidden = !(FON && MET !== 'gross');
+  $('histGross').innerHTML = '<b>Gross income.</b> The run history records earnings at risk on gross interest income only; NII at risk depends on the funding spread you enter, so it is not stored per run yet.';
   const rows = (D.history || []).filter(r => r.years === HZ && r.measure === MS), mock = rows.some(r => r.source === 'mock');
   $('histTitle').innerHTML = `Earnings at risk over time — ${hlab()} income${mock ? '<span class="mocktag">mock-up</span>' : ''}`;
   $('histSub').textContent = `$m · each point is one month-end run · the last ${D.meta.months_shown} as-of dates in ${D.meta.history_file}`;
@@ -371,7 +402,7 @@ function renderHistory(){
 function renderTail(){
   const t = D.tails[MS][HZ - 1], rows = t.rows, show = TALL ? rows : rows.slice(0, 25), tot = k => rows.reduce((a, r) => a + (r[k] || 0), 0), U = tot('upb');
   $('tailTitle').firstChild.textContent = `Who drives the downside — tail attribution by cohort, ${hlab()}`;
-  $('tailSub').textContent = `Tail = the worst ${t.tail_paths} of ${K.mc_paths} paths (${D.meta.tail_pct}%) by ${hlab()} income · grouped by ${D.meta.cohort_by.join(', ')} · tail shortfall vs baseline ${fm(t.shortfall)} · largest contributors first`;
+  $('tailSub').textContent = `Gross income · tail = the worst ${t.tail_paths} of ${K.mc_paths} paths (${D.meta.tail_pct}%) by ${hlab()} income${FON && MET !== 'gross' ? ' (funding is not split by cohort)' : ''} · grouped by ${D.meta.cohort_by.join(', ')} · tail shortfall vs baseline ${fm(t.shortfall)} · largest contributors first`;
   $('tail').innerHTML = show.map(r => `<tr><td>${esc(r.cohort)}</td><td>${r.positions}</td><td>${fv(r.upb, 0)}</td><td>${num(r.coupon, 2)}</td><td>${num(r.wac, 2)}</td><td>${fp(r.cpr_base)}</td><td>${fp(r.cpr_tail)}</td><td>${fv(r.income_base)}</td><td>${fv(r.income_tail)}</td><td>${cell(r.delta)}</td><td>${r.share == null ? '—' : fp(100 * r.share)}</td><td>${fbp(r.delta_bp_of_upb)}</td></tr>`).join('')
     + `<tr class="base"><td>Total</td><td>${tot('positions')}</td><td>${fv(U, 0)}</td><td></td><td></td><td></td><td></td><td>${fv(tot('income_base'))}</td><td>${fv(tot('income_tail'))}</td><td>${cell(tot('delta'))}</td><td>100.0%</td><td>${fbp(1e4 * tot('delta') / U / (MS === 'cumulative' ? HZ : 1))}</td></tr>`;
   $('tailAll').textContent = TALL ? 'Show top 25' : `Show all ${rows.length}`; $('tailAll').hidden = rows.length <= 25; }
@@ -381,22 +412,30 @@ $('tailAll').onclick = () => { TALL = !TALL; renderTail(); };
 const BM = D.baseline_monthly; let BLY = 'month';
 function renderBaseline(){
   if (!BM) { $('blBody').innerHTML = '<tr><td colspan="9">Not in this run\'s data (rerun run_model.py).</td></tr>'; return; }
-  const n = BM.date.length, tot = i => BM.interest[i] + BM.reinv[i];
+  const n = BM.date.length, tot = i => BM.interest[i] + BM.reinv[i], hf = FON && !!BM.fund_bal;
+  const fc = i => fcost(BM.fund_cost0[i], BM.fund_bal[i]), frate = i => BM.fund_bal[i] ? 1200 * fc(i) / BM.fund_bal[i] : 0;
+  $('blHead').innerHTML = `<tr><th>Month</th><th>MBS UPB $m</th><th>WAC</th><th>Coupon</th><th>UPB earning SOFR $m</th><th>1M SOFR</th><th>MBS income $m</th><th>SOFR income $m</th><th>${hf ? 'Gross' : 'Total'} income $m</th>`
+    + (hf ? `<th>Funded $m</th><th>Funding rate</th><th>Funding cost $m</th><th>NII $m</th>` : '') + '</tr>';
   const yrRow = y => { const a = 12 * y, b = Math.min(n, a + 12), sum = k => BM[k].slice(a, b).reduce((x, v) => x + v, 0);
-    return `<tr class="base"><td>Year ${y + 1}</td><td>${fv(BM.upb[a], 0)}</td><td></td><td></td><td>${fv(BM.reinv_bal[a], 0)}</td><td>${num(BM.sofr.slice(a, b).reduce((x, v) => x + v, 0) / (b - a), 2)}%</td><td>${fv(sum('interest'), 0)}</td><td>${fv(sum('reinv'), 0)}</td><td><b>${fv(sum('interest') + sum('reinv'), 0)}</b></td></tr>`; };
+    let fy = 0; if (hf) for (let i = a; i < b; i++) fy += fc(i);
+    return `<tr class="base"><td>Year ${y + 1}</td><td>${fv(BM.upb[a], 0)}</td><td></td><td></td><td>${fv(BM.reinv_bal[a], 0)}</td><td>${num(BM.sofr.slice(a, b).reduce((x, v) => x + v, 0) / (b - a), 2)}%</td><td>${fv(sum('interest'), 0)}</td><td>${fv(sum('reinv'), 0)}</td><td><b>${fv(sum('interest') + sum('reinv'), 0)}</b></td>`
+      + (hf ? `<td>${fv(BM.fund_bal[a], 0)}</td><td>${num(1200 * fy / sum('fund_bal'), 2)}%</td><td>${fv(fy, 0)}</td><td><b>${fv(sum('interest') + sum('reinv') - fy, 0)}</b></td>` : '') + '</tr>'; };
   let h = '';
   for (let y = 0; y * 12 < n; y++) {
     if (BLY === 'month') for (let i = 12 * y; i < Math.min(n, 12 * y + 12); i++)
-      h += `<tr><td>${i + 1} · ${mlab(i + 1)}</td><td>${fv(BM.upb[i], 0)}</td><td>${num(BM.wac[i], 3)}%</td><td>${num(BM.coupon[i], 3)}%</td><td>${fv(BM.reinv_bal[i], 0)}</td><td>${num(BM.sofr[i], 2)}%</td><td>${fv(BM.interest[i])}</td><td>${fv(BM.reinv[i])}</td><td>${fv(tot(i))}</td></tr>`;
+      h += `<tr><td>${i + 1} · ${mlab(i + 1)}</td><td>${fv(BM.upb[i], 0)}</td><td>${num(BM.wac[i], 3)}%</td><td>${num(BM.coupon[i], 3)}%</td><td>${fv(BM.reinv_bal[i], 0)}</td><td>${num(BM.sofr[i], 2)}%</td><td>${fv(BM.interest[i])}</td><td>${fv(BM.reinv[i])}</td><td>${fv(tot(i))}</td>`
+        + (hf ? `<td>${fv(BM.fund_bal[i], 0)}</td><td>${num(frate(i), 2)}%</td><td>${fv(fc(i))}</td><td>${fv(tot(i) - fc(i))}</td>` : '') + '</tr>';
     h += yrRow(y); }
   $('blBody').innerHTML = h;
   $('blBtns').innerHTML = [['month', 'Months + year totals'], ['year', 'Year totals']].map(([k, l]) => `<button type="button" class="tb${BLY === k ? ' on' : ''}" aria-pressed="${BLY === k}" onclick="BLY='${k}';renderBaseline()">${l}</button>`).join('');
   const T = BM.interest.reduce((a, v) => a + v, 0) + BM.reinv.reduce((a, v) => a + v, 0);
   $('blSub').textContent = `${RM.record.baseline.description} · ${n} months from ${D.meta.as_of} · balances at the start of each month · year rows: UPB at the start of the year, average SOFR, income summed`;
-  $('blNote').innerHTML = `${n / 12}-year baseline income ${fm(T)}: the figure every shortfall is measured against (year 1 ${fm(BM.interest.slice(0, 12).reduce((a, v) => a + v, 0) + BM.reinv.slice(0, 12).reduce((a, v) => a + v, 0))}). MBS UPB plus the SOFR balance falls over time because scheduled principal is not reinvested (${D.model.reinvest_scheduled ? 'on in this run' : 'income.reinvest_scheduled_principal in config/model.yaml'}). Per-CUSIP detail: <code>outputs/cusip_monthly_baseline.csv</code>.`; }
+  $('blNote').innerHTML = (hf ? `Funded balance = MBS UPB + the SOFR balance at the start of the month, funded at ${fsLabel()} reset monthly; NII = gross income − funding cost. ` : '') + `${n / 12}-year baseline income ${fm(T)}: the figure every shortfall is measured against (year 1 ${fm(BM.interest.slice(0, 12).reduce((a, v) => a + v, 0) + BM.reinv.slice(0, 12).reduce((a, v) => a + v, 0))}). MBS UPB plus the SOFR balance falls over time because scheduled principal is not reinvested (${D.model.reinvest_scheduled ? 'on in this run' : 'income.reinvest_scheduled_principal in config/model.yaml'}). Per-CUSIP detail: <code>outputs/cusip_monthly_baseline.csv</code>.`; }
 $('blCsv').onclick = () => { if (!BM) return;
-  const head = 'month,date,mbs_upb,wac,coupon,upb_earning_sofr,sofr_1m,mbs_income,sofr_income,total_income,scheduled_principal,prepaid_upb';
-  const rows = BM.date.map((d, i) => [i + 1, d, BM.upb[i].toFixed(2), BM.wac[i], BM.coupon[i], BM.reinv_bal[i].toFixed(2), BM.sofr[i], BM.interest[i].toFixed(2), BM.reinv[i].toFixed(2), (BM.interest[i] + BM.reinv[i]).toFixed(2), BM.sched[i].toFixed(2), BM.prepaid[i].toFixed(2)].join(','));
+  const hf = FON && !!BM.fund_bal, fc = i => fcost(BM.fund_cost0[i], BM.fund_bal[i]);
+  const head = 'month,date,mbs_upb,wac,coupon,upb_earning_sofr,sofr_1m,mbs_income,sofr_income,total_income,scheduled_principal,prepaid_upb' + (hf ? ',funded_balance,funding_spread_bp,funding_cost,nii' : '');
+  const rows = BM.date.map((d, i) => [i + 1, d, BM.upb[i].toFixed(2), BM.wac[i], BM.coupon[i], BM.reinv_bal[i].toFixed(2), BM.sofr[i], BM.interest[i].toFixed(2), BM.reinv[i].toFixed(2), (BM.interest[i] + BM.reinv[i]).toFixed(2), BM.sched[i].toFixed(2), BM.prepaid[i].toFixed(2),
+    ...(hf ? [BM.fund_bal[i].toFixed(2), FSP, fc(i).toFixed(2), (BM.interest[i] + BM.reinv[i] - fc(i)).toFixed(2)] : [])].join(','));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head, ...rows].join('\n')], {type: 'text/csv'}));
   a.download = `baseline_by_month_${D.meta.as_of}.csv`; document.body.appendChild(a); a.click(); a.remove(); };
 
@@ -420,27 +459,63 @@ setTab(TAB);
     $('setupNote').innerHTML = `<div class="mocknote"><b>Comparison set-up: ${esc(s.label)}.</b> Rate volatility is market-implied (${esc(s.vol_description)}); baseline: ${esc(s.baseline_description)}. This emulates another model for comparison and is not the validated rate model; EaR from the official set-up is in ${s.compare && s.compare.built ? `the <a href="${esc(s.compare.href)}">${esc(s.compare.label)}</a> dashboard` : 'the official dashboard'}.</div>`; } }
 
 // ---------------------------------------------------------------- page
+const kpiHtml = rows => rows.map(([l, v, s, tp]) => `<div class="kpi"><div class="l">${l}${tip(tp)}</div><div class="v" title="${String(v).replace(/<[^>]*>/g, '')}">${v}</div><div class="s" title="${String(s).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${s}</div></div>`).join('');
+const bpa = (x, bp) => bp.balYears ? num(1e4 * x / bp.balYears, 0) : '—';       // bp a year of the average funded balance
+function renderControls(){
+  $('metGrp').hidden = !FON || !['rate', 'ear'].includes(VIEW); $('fspGrp').hidden = !FON;
+  if (!FON) return;
+  $('metBtns').innerHTML = [['nii', 'NII'], ['gross', 'Gross income'], ['fund', 'Funding cost']].map(([k, l]) => `<button type="button" class="tb${MET === k ? ' on' : ''}" aria-pressed="${MET === k}" onclick="setMet('${k}')">${l}</button>`).join('');
+  const inp = $('fspIn'); $('fspIdx').textContent = SERIES_NAME[AF.index] + ' +';
+  inp.min = AF.input_range_bp[0]; inp.max = AF.input_range_bp[1];
+  if (document.activeElement !== inp) inp.value = FSP;
+  $('fspReset').hidden = FSP === AF.spread_bp; $('fspReset').textContent = `Reset to ${num(AF.spread_bp, AF.spread_bp % 1 ? 1 : 0)}`;
+  $('vtNiiSub').textContent = `funded at ${fsLabel()}`; }
+if (FON) { const inp = $('fspIn');
+  inp.addEventListener('input', () => { if (inp.value !== '' && isFinite(+inp.value)) setSpread(+inp.value); });
+  inp.addEventListener('change', () => { inp.value = FSP; });
+  $('fspReset').onclick = () => { setSpread(AF.spread_bp); $('fspIn').value = FSP; }; }
+
 function render(){
-  const e = D.ear[MS][HZ - 1], t = D.ear_tail[MS][HZ - 1], c = e.conf['95'], c99 = t.conf['99'], es = t.es['95'];
+  const e = stats(MET), t = e, c = e.conf['95'], c99 = e.conf['99'], es = e.es['95'], g0 = D.ear[MS][HZ - 1], ak = advK(), word = mword();
+  renderControls();
   $('hzBtns').innerHTML = D.ear[MS].map(x => `<button type="button" class="tb${x.years === HZ ? ' on' : ''}" aria-pressed="${x.years === HZ}" onclick="setH(${x.years})">${MS === 'cumulative' ? x.years + 'y' : 'Y' + x.years}</button>`).join('');
   $('msBtns').innerHTML = [['cumulative', 'Cumulative'], ['annual', 'Annual']].map(([k, l]) => `<button type="button" class="tb${MS === k ? ' on' : ''}" aria-pressed="${MS === k}" onclick="setM('${k}')">${l}</button>`).join('');
   $('hzHint').textContent = MS === 'cumulative' ? `income from ${D.meta.as_of} to the end of year ${HZ}` : `income in year ${HZ} alone (months ${12 * HZ - 11}–${12 * HZ})`;
   $('hzHint').title = $('hzHint').textContent;
   const rng = ['recent', 'high_vol'].map(n => v8(n, HZ)).filter(Boolean);
-  $('kpis').innerHTML = [
-    ['Portfolio UPB', fm(K.upb), `Cpn ${num(K.coupon, 2)} · WAC ${num(K.wac, 2)} · WAL ${num(K.wal, 1)}y`, 'Current face of the CUSIPs at the portfolio date, with the face-weighted coupon, borrower rate (WAC) and projected average life with rates held at today\'s levels.'],
-    [`Baseline income · ${hshort()}`, fm(e.baseline), `${fm(e.interest_base)} coupon + ${fm(e.reinv_base)} reinvest`, 'Income on the baseline rate path, run through the same engine. Every shortfall is measured against it.'],
-    ['EaR 95%', fms(-c.shortfall), `${pctOf(c.shortfall_pct)} of baseline · 95% interval ${fv(c.shortfall_ci[0], 0)}–${fv(c.shortfall_ci[1], 0)}m`, 'Baseline income minus the 5th percentile of simulated income in the official run. The interval is a bootstrap with antithetic pairs resampled together.'],
-    ['P5 income', fm(c.income), `1 path in 20 earns less · ${K.mc_paths.toLocaleString('en-US')} paths`, 'The 5th percentile of simulated income over the horizon.'],
-    ...(RSD ? (() => { const w = worstId(true), b = bestId(true), dn = hdel('PAR_DN100', true), up = hdel('PAR_UP100', true);
-      return [['Worst rate scenario', fms(hdel(w, true)), `${sname(w)} · ${fpc(100 * hdel(w, true) / e.baseline)} of baseline · ${pctl(RSD.mc_pct[w][MS][HZ - 1])} of the Monte Carlo`, 'The deterministic scenario (Rate specific view) with the largest income loss against the baseline over this horizon, without overlays, and where it falls in the Monte Carlo distribution.'],
-        ['Best rate scenario', fms(hdel(b, true)), `${sname(b)} · ${fpc(100 * hdel(b, true) / e.baseline)} of baseline`, 'The deterministic scenario with the largest income gain against the baseline over this horizon, without overlays.'],
-        ['−100 / +100 bp', `${fd(dn, 0)} / ${fd(up, 0)}`, `$m vs baseline · immediate parallel · ${fpc(100 * dn / e.baseline)} / ${fpc(100 * up / e.baseline)}`, 'Income change against the baseline when every Treasury tenor and 1M SOFR move 100 bp from month 1 and the mortgage rate moves beta × 100 bp.']]; })()
-      : [['Mean vs baseline', fpc(100 * e.mean_minus_baseline_pct, 2), `mean ${fm(e.mean)} · convexity of income`, 'Mean simulated income minus baseline income, as a share of baseline.'],
-         ['EaR 99%', fms(-c99.shortfall), `${pctOf(c99.shortfall_pct)} of baseline`, 'Baseline income minus the 1st percentile.'],
-         ['Expected shortfall 95%', fms(-es.shortfall), `${pctOf(es.shortfall_pct)} · average of the worst 5%`, 'Baseline income minus the average income of the worst 5% of paths.']]),
-    ['Calibration range', rng.length ? (() => { const lo = 100 * Math.min(...rng.map(r => r.shortfall_pct)), hi = 100 * Math.max(...rng.map(r => r.shortfall_pct)), d = hi >= 10 && Math.round(lo) !== Math.round(hi) ? 0 : 1; return `${num(lo, d)}–${num(hi, d)}%`; })() : '—', rng.length ? `recent / high_vol · official ${pctOf(c.shortfall_pct)}` : 'V8 not run', 'EaR 95% under the two alternative named calibrations (V8): the model-risk range reported beside the official figure.'],
-  ].map(([l, v, s, tp]) => `<div class="kpi"><div class="l">${l}${tip(tp)}</div><div class="v" title="${String(v).replace(/<[^>]*>/g, '')}">${v}</div><div class="s" title="${String(s).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${s}</div></div>`).join('');
+  const calTile = ['Calibration range', rng.length ? (() => { const lo = 100 * Math.min(...rng.map(r => r.shortfall_pct)), hi = 100 * Math.max(...rng.map(r => r.shortfall_pct)), d = hi >= 10 && Math.round(lo) !== Math.round(hi) ? 0 : 1; return `${num(lo, d)}–${num(hi, d)}%`; })() : '—', rng.length ? `gross income EaR 95% · recent / high_vol · official ${pctOf(g0.conf['95'].shortfall_pct)}` : 'V8 not run', 'EaR 95% on gross income under the two alternative named calibrations (V8): the model-risk range reported beside the official figure.'];
+  if (FON) {
+    const bp = baseParts(), gS = stats('gross'), nS = stats('nii'), fS = stats('fund'), by = bp.balYears, avgBal = 12 * by / bp.months;
+    const be = by ? Math.round(1e4 * (bp.gross - bp.fund0) / by) : null, n95 = nS.conf['95'], f95 = fS.conf['95'], g95 = gS.conf['95'];
+    const row1 = [
+      ['Portfolio UPB', fm(K.upb), `Cpn ${num(K.coupon, 2)} · WAC ${num(K.wac, 2)} · WAL ${num(K.wal, 1)}y`, 'Current face of the CUSIPs at the portfolio date, with the face-weighted coupon, borrower rate (WAC) and projected average life with rates held at today\'s levels.'],
+      ['Gross interest income', fm(bp.gross), `${fm(bp.coupon)} coupon + ${fm(bp.reinv)} reinvest · yield ${fp(100 * bp.gross / by, 2)}`, 'Income on the baseline rate path: coupon on the MBS held plus income on reinvested prepaid principal. Yield is on the average funded balance, annualised.'],
+      ['Funding cost', fm(bp.fund), `${fm(bp.fund0)} at the index + ${fm(bp.spread)} spread · ${fp(100 * bp.fund / by, 2)} on ${fm(avgBal)} avg`, `Every dollar of MBS and reinvested cash funded at ${fsLabel()}, reset monthly, on the baseline path. Principal that leaves the book repays funding.`],
+      ['Net interest income', fm(bp.nii), `NIM ${fp(100 * bp.nii / by, 2)} = yield ${fp(100 * bp.gross / by, 2)} − cost ${fp(100 * bp.fund / by, 2)}`, 'Gross interest income minus funding cost on the baseline path. NIM = NII over the average funded balance, annualised.'],
+      ['Each 10 bp of spread', fms(-by * 10 / 1e4), `NII over this horizon · break-even ${be == null ? '—' : fsLabel(be)}`, 'Funding cost is linear in the spread: each 10 bp costs the average funded balance × 0.10% a year. Break-even: the spread at which baseline NII over this horizon is zero.']];
+    const w = worstId(true, 'nii'), dn = hdel('PAR_DN100', true, 'nii'), up = hdel('PAR_UP100', true, 'nii');
+    const row2 = [
+      ['NII at risk 95%', fms(-n95.shortfall), `${bpa(n95.shortfall, bp)} bp/yr of assets · ${pctNm(n95.shortfall_pct)} of baseline NII · P5 NII ${fm(n95.income)}`, 'Baseline NII minus the 5th percentile of simulated NII over the horizon, on the official paths and your funding spread. Also shown as basis points a year of the average funded balance, which stays meaningful when baseline NII is small.'],
+      ['Gross income EaR 95%', fms(-g95.shortfall), `${pctOf(g95.shortfall_pct)} of baseline · 95% interval ${fv(g95.shortfall_ci[0], 0)}–${fv(g95.shortfall_ci[1], 0)}m`, 'Baseline gross income minus the 5th percentile of simulated gross income (asset side only, as before NII was added). The interval is a bootstrap with antithetic pairs resampled together.'],
+      ['Funding cost at risk 95%', fms(f95.shortfall), `P95 cost ${fm(f95.income)} · ${pctNm(f95.shortfall_pct)} above baseline`, 'The 95th percentile of simulated funding cost minus the cost on the baseline path: for funding, the risk is a higher cost.'],
+      ...(RSD ? [['Worst rate scenario · NII', fms(hdel(w, true, 'nii')), `${sname(w)} · gross income ${fms(hdel(w, true, 'gross'))} · ${pctl(mcp(w, 'nii'))} of the Monte Carlo`, 'The deterministic scenario (Rate specific view) with the largest NII loss against the baseline over this horizon, without overlays, its gross-income change, and where its NII falls in the simulated NII distribution.'],
+        ['−100 / +100 bp · NII', `${fd(dn, 0)} / ${fd(up, 0)}`, `$m vs baseline · gross income ${fd(hdel('PAR_DN100', true, 'gross'), 0)} / ${fd(hdel('PAR_UP100', true, 'gross'), 0)}`, 'NII change against the baseline when every Treasury tenor and 1M SOFR move 100 bp from month 1 and the mortgage rate moves beta × 100 bp; gross income change beside it.']] : []),
+      calTile];
+    $('kpis').innerHTML = `<div class="kgl">Baseline · ${hlab()} · funded at <span class="fspv">${fsLabel()}</span></div><div class="kpis">${kpiHtml(row1)}</div>`
+      + `<div class="kgl">Risk vs baseline · ${hlab()} · ${K.mc_paths.toLocaleString('en-US')} paths and the rate scenarios</div><div class="kpis">${kpiHtml(row2)}</div>`;
+  } else {
+    const g95 = g0.conf['95'];
+    $('kpis').innerHTML = `<div class="kpis">` + kpiHtml([
+      ['Portfolio UPB', fm(K.upb), `Cpn ${num(K.coupon, 2)} · WAC ${num(K.wac, 2)} · WAL ${num(K.wal, 1)}y`, 'Current face of the CUSIPs at the portfolio date, with the face-weighted coupon, borrower rate (WAC) and projected average life with rates held at today\'s levels.'],
+      [`Baseline income · ${hshort()}`, fm(g0.baseline), `${fm(g0.interest_base)} coupon + ${fm(g0.reinv_base)} reinvest`, 'Income on the baseline rate path, run through the same engine. Every shortfall is measured against it.'],
+      ['EaR 95%', fms(-g95.shortfall), `${pctOf(g95.shortfall_pct)} of baseline · 95% interval ${fv(g95.shortfall_ci[0], 0)}–${fv(g95.shortfall_ci[1], 0)}m`, 'Baseline income minus the 5th percentile of simulated income in the official run. The interval is a bootstrap with antithetic pairs resampled together.'],
+      ['P5 income', fm(g95.income), `1 path in 20 earns less · ${K.mc_paths.toLocaleString('en-US')} paths`, 'The 5th percentile of simulated income over the horizon.'],
+      ...(RSD ? (() => { const w = worstId(true), b = bestId(true), dn = hdel('PAR_DN100', true), up = hdel('PAR_UP100', true);
+        return [['Worst rate scenario', fms(hdel(w, true)), `${sname(w)} · ${fpc(100 * hdel(w, true) / g0.baseline)} of baseline · ${pctl(mcp(w))} of the Monte Carlo`, 'The deterministic scenario (Rate specific view) with the largest income loss against the baseline over this horizon, without overlays, and where it falls in the Monte Carlo distribution.'],
+          ['Best rate scenario', fms(hdel(b, true)), `${sname(b)} · ${fpc(100 * hdel(b, true) / g0.baseline)} of baseline`, 'The deterministic scenario with the largest income gain against the baseline over this horizon, without overlays.'],
+          ['−100 / +100 bp', `${fd(dn, 0)} / ${fd(up, 0)}`, `$m vs baseline · immediate parallel · ${fpc(100 * dn / g0.baseline)} / ${fpc(100 * up / g0.baseline)}`, 'Income change against the baseline when every Treasury tenor and 1M SOFR move 100 bp from month 1 and the mortgage rate moves beta × 100 bp.']]; })() : []),
+      calTile]) + '</div>';
+  }
   // V4 (whitepaper 11): shown only at horizons where the alternative-floor rerun moves EaR 95% by $0.5m or more;
   // a quiet information line unless the change is 5% of EaR or more
   const v4 = RM.v4, fr = v4.triggered ? v4.rows.find(r => r.measure === MS && r.years === HZ) : null;
@@ -454,41 +529,48 @@ function render(){
       + `(${fm(fr.shortfall)}, ${pctOf(fr.shortfall_pct)}, against ${fm(fr.official_shortfall)}, ${pctOf(fr.official_shortfall_pct)}, reported).${tip('Whitepaper section 11, test V4: when more than ' + num(100 * v4.trigger, 0) + '% of paths touch the floor, EaR is rerun with the alternative floor and the difference disclosed. The reported figure keeps the official floor. Horizons where the rerun changes EaR by less than $0.5m show no note.')}</div>`;
   } else $('floorNote').innerHTML = '';
   $('floorNote').hidden = !fshow;
-  $('distTitle').innerHTML = `Income distribution — ${hlab()}${tip('Simulated income over the horizon on every path, with the baseline income. EaR is the distance from the baseline down to the 5th percentile.')}`;
-  $('earSub').textContent = `${K.mc_paths.toLocaleString('en-US')} paths (seed ${K.seed}) · each path moves prepayments, coupon income and the reinvestment rate together`;
+  const MN = MET === 'gross' ? 'Income' : MEAS[MET][0], sgn = v => MET === 'fund' ? fms(v) : fms(-v), sgd = v => MET === 'fund' ? fd(v) : fd(-v);
+  $('distTitle').innerHTML = `${MN} distribution — ${hlab()}${tip(MET === 'fund' ? 'Simulated funding cost over the horizon on every path, with the baseline cost. The risk is a higher cost: the distance from the baseline up to the 95th percentile.' : `Simulated ${word} over the horizon on every path, with the baseline. ${atRisk(MET)} is the distance from the baseline down to the 5th percentile.`)}`;
+  $('earSub').textContent = `${K.mc_paths.toLocaleString('en-US')} paths (seed ${K.seed}) · each path moves prepayments, coupon income${MET === 'gross' ? ' and the reinvestment rate' : ', the reinvestment rate and the funding cost'} together${MET === 'gross' ? '' : ` · funded at ${fsLabel()}`}`;
   $('earHist').innerHTML = earHist(e, K.mc_paths, 520, RSD ? 192 : 176);
+  const bpN = FON ? baseParts() : null;
   $('earTable').innerHTML = [
-    ['Baseline / mean', `${fm(e.baseline)} / ${fm(e.mean)} (${fpc(100 * e.mean_minus_baseline_pct, 2)})`],
-    ['P5 income (95% interval)', `${fm(c.income)} (${fm(c.ci_low)} – ${fm(c.ci_high)})`],
-    ['EaR 95%', `${fms(-c.shortfall)} · ${pctOf(c.shortfall_pct)} of baseline`],
-    [`EaR 99% (${K.tail_paths.toLocaleString('en-US')} paths)`, `${fms(-c99.shortfall)} · ${pctOf(c99.shortfall_pct)} (P1 ${fm(c99.income)})`],
-    [`Expected shortfall 95% / 99% (${K.tail_paths.toLocaleString('en-US')})`, `${fms(-es.shortfall)} / ${fms(-t.es['99'].shortfall)}`],
-    ['Avg CPR: baseline / mean (P5–P95)', `${fp(e.cpr.baseline)} / ${fp(e.cpr.mean)} (${num(e.cpr.p5, 1)}–${num(e.cpr.p95, 1)}%)`],
-    ['Skew', num(e.skew, 2) + (e.skew < -0.3 ? ' (long left tail)' : '')],
+    ['Baseline / mean', `${fm(e.baseline)} / ${fm(e.mean)}${MET === 'nii' ? '' : ` (${fpc(100 * e.mean_minus_baseline_pct, 2)})`}`],
+    [`P${ak} ${word} (95% interval${e.ci === 'bootstrap' ? '' : ', order statistics'})`, `${fm(c.income)} (${fm(c.ci_low)} – ${fm(c.ci_high)})`],
+    [`${atRisk(MET)} 95%`, `${sgn(c.shortfall)} · ${MET === 'nii' ? `${bpa(c.shortfall, bpN)} bp/yr of assets · ${pctNm(c.shortfall_pct)} of baseline` : `${pctNm(c.shortfall_pct)} of baseline`}`],
+    [`${atRisk(MET)} 99% (${K.tail_paths.toLocaleString('en-US')} paths)`, `${sgn(c99.shortfall)} · ${pctNm(c99.shortfall_pct)} (P${MET === 'fund' ? 99 : 1} ${fm(c99.income)})`],
+    [`Expected shortfall 95% / 99% (${K.tail_paths.toLocaleString('en-US')})`, `${sgn(es.shortfall)} / ${sgn(e.es['99'].shortfall)}`],
+    ['Avg CPR: baseline / mean (P5–P95)', `${fp(g0.cpr.baseline)} / ${fp(g0.cpr.mean)} (${num(g0.cpr.p5, 1)}–${num(g0.cpr.p95, 1)}%)`],
+    ['Skew', num(e.skew, 2) + (e.skew < -0.3 ? ' (long left tail)' : e.skew > 0.3 ? ' (long right tail)' : '')],
     ...(RSD ? [['Parallel shocks (immediate) in this distribution', shockMarks().map(m => `${m.l} bp: ${pctl(m.p)}`).join(' · ')]] : []),
   ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
-  $('hzTitle').firstChild.textContent = `Earnings at risk by horizon — ${MS} income`;
-  $('hzSub').textContent = `$m · ${MS === 'cumulative' ? 'income from the as-of date to the end of each year' : 'income in each year alone'} · shortfalls against the ${RM.record.baseline.type} baseline`;
-  $('hzTable').innerHTML = D.ear[MS].map((x, i) => { const cc = x.conf['95'], tt = D.ear_tail[MS][i], r8 = ['recent', 'high_vol'].map(n => v8(n, x.years)).filter(Boolean);
-    return `<tr class="click${x.years === HZ ? ' on' : ''}" onclick="setH(${x.years})"><td>${MS === 'cumulative' ? (x.years === 1 ? 'Year 1' : 'Years 1–' + x.years) : 'Year ' + x.years}</td><td>${fv(x.baseline, 0)}</td><td>${fv(x.mean, 0)}</td><td>${fpc(100 * x.mean_minus_baseline_pct, 2)}</td><td>${fv(cc.income, 0)}</td><td>${fd(-cc.shortfall)}</td><td>${pctOf(cc.shortfall_pct)}</td><td>${fv(cc.shortfall_ci[0], 0)}–${fv(cc.shortfall_ci[1], 0)}</td><td>${fd(-tt.conf['99'].shortfall)}</td><td>${fd(-tt.es['95'].shortfall)}</td><td>${r8.length ? r8.map(r => pctOf(r.shortfall_pct)).join(' / ') : '—'}</td></tr>`; }).join('');
+  $('hzTitle').firstChild.textContent = `${atRisk(MET) === 'EaR' ? 'Earnings at risk' : atRisk(MET)} by horizon — ${MS} ${word}`;
+  $('hzSub').textContent = `$m · ${MS === 'cumulative' ? 'from the as-of date to the end of each year' : 'each year alone'} · against the ${RM.record.baseline.type} baseline` + (MET === 'gross' ? '' : ` · funded at ${fsLabel()} · order-statistic intervals`);
+  $('hzHead').innerHTML = `<tr><th>Year</th><th>Baseline</th><th>Mean</th><th>Mean − baseline</th><th>P${ak} ${word}</th><th>${atRisk(MET)} 95%</th><th>% of baseline</th><th>95% interval</th><th>${atRisk(MET)} 99%</th><th>Exp. shortfall 95%</th><th>${MET === 'gross' ? 'Calibration range' : 'bp/yr of assets'}</th></tr>`;
+  $('hzTable').innerHTML = D.ear[MS].map(x0 => { const x = stats(MET, MS, x0.years), cc = x.conf['95'], r8 = ['recent', 'high_vol'].map(n => v8(n, x0.years)).filter(Boolean);
+    const last = MET === 'gross' ? (r8.length ? r8.map(r => pctOf(r.shortfall_pct)).join(' / ') : '—') : bpa(cc.shortfall, baseParts(MS, x0.years));
+    return `<tr class="click${x0.years === HZ ? ' on' : ''}" onclick="setH(${x0.years})"><td>${MS === 'cumulative' ? (x0.years === 1 ? 'Year 1' : 'Years 1–' + x0.years) : 'Year ' + x0.years}</td><td>${fv(x.baseline, 0)}</td><td>${fv(x.mean, 0)}</td><td>${MET === 'gross' ? fpc(100 * x.mean_minus_baseline_pct, 2) : fd(x.mean - x.baseline, 0)}</td><td>${fv(cc.income, 0)}</td><td>${sgd(cc.shortfall)}</td><td>${pctNm(cc.shortfall_pct)}</td><td>${fv(cc.shortfall_ci[0], 0)}–${fv(cc.shortfall_ci[1], 0)}</td><td>${sgd(x.conf['99'].shortfall)}</td><td>${sgd(x.es['95'].shortfall)}</td><td>${last}</td></tr>`; }).join('');
   const bench = RM.v58 ? RM.v58.benchmark_paths : 0, tested = RM.v58 ? RM.v58.tested_paths : 0, conv = RM.v58 ? RM.v58.convergence.filter(r => r.n_paths === bench) : [];
   $('hzNote').innerHTML = `Calibration range = EaR 95% as % of baseline under the <i>recent</i> / <i>high_vol</i> calibrations (V8${RM.v58 ? ', computed ' + esc(RM.v58.computed_utc.slice(0, 10)) + ' for calibration ' + esc(RM.v58.calibration_id) : ''}). `
     + (RM.v58 && !RM.v58.convergence_pass ? `<b>V5 convergence fails:</b> the ${(bench || 0).toLocaleString('en-US')}-path 5th percentile lies outside the official ${(tested || 0).toLocaleString('en-US')}-path interval. ${(bench || 0).toLocaleString('en-US')}-path EaR 95% (cumulative): ${conv.map(r => r.years + 'y ' + fm(r.shortfall)).join(', ')}. See the <a href="whitepaper.html#res-s11">Rate model</a> page, section 11.` : '');
   $('vtEarSub').textContent = `Monte Carlo, ${K.mc_paths.toLocaleString('en-US')} paths`;
-  renderFan(); renderCF(); renderMetric(); renderBaseline(); renderHistory(); renderTail(); renderRate(); renderLiab(); renderWL(); renderTarget(); }
+  renderFan(); renderCF(); renderMetric(); renderBaseline(); renderHistory(); renderTail(); renderRate(); renderNII(); renderLiab(); renderWL(); renderTarget();
+  document.querySelectorAll('.fspv').forEach(el => { el.textContent = fsLabel(); }); }
 
-// ---------------------------------------------------------------- views: rate specific | earnings at risk
-const VIEWS = ['rate', 'ear', 'liab', 'wl', 'tgt'];
-let VIEW = 'ear';
+// ---------------------------------------------------------------- views: net interest income | rate specific | earnings at risk | ...
+const VIEWS = ['nii', 'rate', 'ear', 'liab', 'wl', 'tgt'];
+let VIEW = FON ? 'nii' : 'ear';
 try { const v = localStorage.getItem('mbs_view'); if (VIEWS.includes(v)) VIEW = v; } catch (e) {}
 { const hsh = location.hash.replace('#', ''); if (VIEWS.includes(hsh)) VIEW = hsh; else if (TABS.includes(hsh)) VIEW = 'ear'; }
 function setView(v, focus){ VIEW = v; try { localStorage.setItem('mbs_view', v); } catch (e) {}
   VIEWS.forEach(k => { const on = k === v, b = $('vt-' + k); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('view-' + k).hidden = !on; });
-  $('folGrp').hidden = v === 'ear' || v === 'tgt';
+  $('folGrp').hidden = v === 'ear' || v === 'tgt'; renderControls();
   if (history.replaceState) history.replaceState(null, '', '#' + v);
   if (focus) $('vt-' + v).focus(); }
 $('viewBar').addEventListener('click', e => { const b = e.target.closest('.vtab'); if (b) setView(b.dataset.view); });
 $('viewBar').addEventListener('keydown', e => { const k = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (!k) return; e.preventDefault(); setView(VIEWS[(VIEWS.indexOf(VIEW) + k + VIEWS.length) % VIEWS.length], true); });
+if (!FON) $('vt-nii').hidden = true;
+if (!FON && VIEW === 'nii') VIEW = 'ear';
 setView(VIEW);
 render();
 </script>

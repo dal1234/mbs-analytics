@@ -26,7 +26,7 @@ EaR 95%        = baseline income - 5th percentile of simulated income, per horiz
 |---|---|---|
 | Rate model (`ratemodel/`) | Calibration (stored, refitted annually or on demand), baseline (forward / flat / house view), simulation, rate validation V1–V4 and V7 | `run_rates.py` |
 | Income model (`mbs_lite/`) | Portfolio validation, prepayment model, cash flows, EaR with bootstrap intervals, deterministic rate scenarios (section 5a), validation V4–V6 and V8, run history | `run_model.py` |
-| Dashboard (`dashboard/`) | **Income risk**: one KPI row (portfolio, baseline income, EaR 95%, P5, worst and best rate scenario, ±100 bp, calibration range) for the horizon chosen in the bar, then two views. **Rate specific** (`index.html#rate`): rate paths and curve shapes, the income sensitivity grid with spread and prepayment overlays, why income moves (monthly income, income by scenario, drivers, attribution), cash flows (balances and rates, by year, waterfall) and cohorts, all following the scenario you pick. **Earnings at risk** (`index.html#ear`): rate fan and income distribution (with the ±100/±200 bp shocks marked), then tabs: cash flows by outcome, rates and speeds, baseline by month, EaR by horizon, EaR over time, tail attribution (a tab can be linked as `index.html#bl` etc.). **Liabilities** (`#liab`, section 5b) and **Whole loans** (`#wl`, section 5c), separate from income for now. **Target state** (`#tgt`): the components of a full portfolio analytics suite (net interest income from portfolios by line item, runoff vs new business; other capital-markets income lines; behavioral models; the analytics they enable; data) marked complete, in progress or not started; edit `mbs_lite/templates/roadmap.js` to update it. Also **Portfolio**, **Models & assumptions**, **Rate model** (the whitepaper with this run's results) | open `dashboard/index.html` |
+| Dashboard (`dashboard/`) | **Income risk**: the bar sets the horizon, the **measure** (NII, gross income or funding cost) and the **funding spread** over SOFR (any value; everything recomputes in the browser). Two KPI rows: the baseline income statement (UPB, gross income, funding cost, NII and NIM, cost of 10 bp of spread) and risk (NII at risk, gross income EaR, funding cost at risk, worst scenario and ±100 bp on NII, calibration range). Views: **Net interest income** (`index.html#nii`, section 5d): income statement by year, monthly income and funding cost, risk of the three lines, spread sensitivity, every scenario split. **Rate specific** (`index.html#rate`): rate paths and curve shapes, the income sensitivity grid with spread and prepayment overlays, why income moves (monthly income, income by scenario, drivers, attribution), cash flows (balances and rates, by year, waterfall) and cohorts, all following the scenario you pick. **Earnings at risk** (`index.html#ear`): rate fan and income distribution (with the ±100/±200 bp shocks marked), then tabs: cash flows by outcome, rates and speeds, baseline by month, EaR by horizon, EaR over time, tail attribution (a tab can be linked as `index.html#bl` etc.). **Liabilities** (`#liab`, section 5b) and **Whole loans** (`#wl`, section 5c), separate from income for now. **Target state** (`#tgt`): the components of a full portfolio analytics suite (net interest income from portfolios by line item, runoff vs new business; other capital-markets income lines; behavioral models; the analytics they enable; data) marked complete, in progress or not started; edit `mbs_lite/templates/roadmap.js` to update it. Also **Portfolio**, **Models & assumptions**, **Rate model** (the whitepaper with this run's results) | open `dashboard/index.html` |
 | Two approaches (section 7a) | **Official**: Treasury forward baseline + historical volatility (the validated model). **Vendor emulation**: SOFR swap forward baseline + market-implied volatility, our reading of a risk-neutral vendor model, for comparison. Each has its own config, outputs and dashboard; the dashboards link to each other | `config/*_vendor.yaml` |
 | Tools (`tools/`) | `mock_history.py` (mock-up of 12 months of history), `estimator_study.py` (reproduces whitepaper table 6.1), `vols_from_percentiles.py` (market volatility inputs from another model's percentiles or quoted implied vols), `compare_runs.py` (official vs vendor emulation, side by side) | |
 
@@ -188,6 +188,7 @@ plenty.
 | `income.reinvest_rate_series` | `SOFR_1M` | The reinvestment rate: `SOFR_1M`, `TSY_1Y`, `TSY_2Y`, `TSY_5Y`, `TSY_10Y`, `TSY_30Y` or `MTG_30Y` |
 | `income.reinvest_spread_bp` | 0 | Added to the reinvestment rate |
 | `income.reinvest_scheduled_principal` | `false` | `true` also reinvests scheduled paydown (as the whitepaper's reference engine does) |
+| `asset_funding.index`, `.spread_bp` | `SOFR_1M`, 10 | Net interest income (section 5d): MBS + reinvested cash funded at the index + spread, reset monthly. `spread_bp` is the dashboard's starting value and the spread used in `outputs/`; the dashboard takes any spread in `input_range_bp` (default −50 to 300). `enabled: false` turns NII off |
 | `prepay.multiplier` | 1.0 | Scales every speed; use 0.75 / 1.25 to test prepayment-model error |
 | `risk.outcomes` | `[5, 10, 25, 50, 75, 90, 95]` | Percentiles shown as representative monthly cash flows |
 | `risk.band_pct` | 5 | Each outcome averages the paths ranked within this % of all paths around its percentile |
@@ -224,14 +225,15 @@ paths, V5 convergence counts 1,000 / 5,000 / 20,000, antithetic, moment matching
 
 | File | Contents |
 |---|---|
+| `ear_by_horizon_nii.csv`, `mc_path_nii.csv` | NII at risk at `asset_funding.spread_bp`, the same columns as `ear_by_horizon.csv`; funding cost and NII per path, measure and year |
 | `ear_by_horizon.csv` | Per measure (cumulative / annual) and year: baseline, mean, mean − baseline, percentiles, income at 95%, shortfall $ and %, bootstrap interval, shortfall at 99%, expected shortfall 95/99 |
 | `mc_path_income.csv` | Official paths: income, coupon and reinvestment per measure and year |
 | `outcome_monthly.csv` | Representative outcomes and the baseline, month by month, per measure and year |
 | `cusip_monthly_baseline.csv`, `_mean.csv`, `_P50.csv`, `_P05.csv` | CUSIP × month: balance, scheduled paydown, prepaid UPB, interest, reinvestment, income, CPR (baseline path, all-path average, median and P5 outcomes) |
 | `cohort_tail.csv` | Per measure, year and cohort: baseline vs tail income and CPR, contribution to the tail shortfall |
 | `holdings_projected.csv` | The validated portfolio plus burnout, projected WAL, baseline and mean year-1 income and CPR |
-| `scenario_income.csv` | Rate scenarios: per scenario and year, income, coupon, reinvestment, principal, balances, CPR, change vs base (annual and cumulative), percentile in the Monte Carlo distribution |
-| `scenario_monthly.csv`, `scenario_rates.csv` | Rate scenarios month by month: income lines, balances, CPR, reinvestment rate; the seven rate series of each scenario path |
+| `scenario_income.csv` | Rate scenarios: per scenario and year, income, coupon, reinvestment, principal, balances, CPR, change vs base (annual and cumulative), percentile in the Monte Carlo distribution; funding cost, NII and NII change vs base at the configured spread |
+| `scenario_monthly.csv`, `scenario_rates.csv` | Rate scenarios month by month: income lines, balances, CPR, reinvestment rate, funded balance, funding index, funding cost and NII; the rate series of each scenario path |
 | `scenario_attribution.csv`, `scenario_overlays.csv` | Change vs base split into prepayment (coupon, reinvested principal), reinvestment rate and interaction; income and CPR under each overlay |
 | `funding_scenarios.csv`, `funding_monthly.csv` | Liabilities: interest expense by scenario and year (by type, vs base, Monte Carlo percentile), maturities, calls and new issues; the same month by month with balances by type |
 | `wholeloan_scenarios.csv`, `wholeloan_monthly.csv` | Whole loans: interest income, SOFR on runoff cash and expected credit losses (separate lines) by scenario and year; balances by delinquency status month by month |
@@ -283,6 +285,41 @@ base           the baseline itself = the EaR baseline; flat = today's rates held
 - Scenarios are views, not model settings: change them in `config/model.yaml` (`scenarios`) without revalidation.
   Not covered: historical replays, named combined scenarios, realized-volatility and user-drawn paths. The **Custom**
   option on the rate card is a drawing preview: you can draw a path and press Run, but nothing is calculated.
+
+## 5d. Net interest income (asset funding)
+
+`mbs_lite/nii.py`, config `asset_funding`, dashboard view **Net interest income** (`index.html#nii`) and the
+**Measure** switch on the Rate specific and Earnings at risk views.
+
+Every dollar of the portfolio is funded: the funded balance is the MBS balance held plus the reinvested principal at
+the start of the month (on par), and principal that leaves the book (scheduled paydown) repays funding. The funding
+rate resets monthly, like the reinvestment rate:
+
+    funding cost(t) = funded(t) × (index at the start of month t + spread) / 1200        NII(t) = income(t) − funding cost(t)
+
+**Why any spread is instant.** Funding cost is linear in the spread, and the spread changes no asset cash flow, so
+each projection keeps two spread-free parts per path and month (`fund_cost0` = funded × index / 1200, and the funded
+balance) and
+
+    funding cost(s) = fund_cost0 + funded × s / 120,000
+
+The dashboard holds these per Monte Carlo path and year (5,000 × 5 × 3 numbers, about 0.8 MB of `data.js`) and per
+scenario and month, and rebuilds NII, its percentiles, NII at risk, expected shortfall, every scenario, the attribution
+and the income statement for whatever spread is typed, in milliseconds. Gross-income EaR keeps the run's bootstrap
+intervals; NII and funding-cost intervals in the browser are order-statistic intervals. `outputs/` holds NII at the
+configured `spread_bp` and the browser reproduces those figures exactly at that spread.
+
+**What it shows.** Gross income loses when rates fall (prepayments, reinvestment rate); floating funding loses when
+rates rise. With fixed-rate MBS funded at a floating rate, NII's risk is in the rising-rate tail and is much larger
+than gross-income EaR. The spread moves NII almost one for one (average funded balance × spread) and barely moves NII
+at risk, because funded balances differ little between paths. On the forward baseline, 1M SOFR rises toward the book
+coupon after year 1, so most baseline carry is earned in year 1.
+
+**Serving it from an API**: `FASTAPI_NII.md` explains how to move this arithmetic to a FastAPI back end (what to
+persist per run, endpoints, caching, reconciliation tests).
+
+**Not split by funding**: tail attribution and cohorts, representative outcomes (still ranked by gross income), the
+run history and V8 (gross income only). The Liabilities view (section 5b) keeps its debt book separately.
 
 ## 5b. Liabilities (funding cost), separate for now
 
@@ -597,7 +634,9 @@ builds up one real point per run; `tools/mock_history.py` mocks only the officia
 
 ## 8. Limitations
 
-- Interest income only, not NII: no funding, hedges, dollar rolls or fees.
+- NII uses matched funding at 1M SOFR + a spread on par (section 5d): no debt book, term structure, calls or funding
+  mix, no premium funded, and no hedges, dollar rolls or fees. Run history, tail attribution, cohorts and V8 are on
+  gross income.
 - Cash coupon, not GAAP income: no premium amortization or discount accretion.
 - Prepaid principal is reinvested at 1M SOFR (scheduled principal leaves the book). This departs from the
   whitepaper's reference engine, which reinvests all returned principal.
@@ -614,7 +653,7 @@ builds up one real point per run; `tools/mock_history.py` mocks only the officia
 - Whole loans are illustrative: constant cohort-level delinquency transitions (not a fitted credit model), macro on a
   fixed baseline (losses do not move with rates), cash coupon only (no discount accretion, CECL allowance, foreclosure
   timelines or loan sales), single family only.
-- Liabilities are separate: funding cost is not netted into income or EaR, and the debt balance does not follow the
+- The debt book (Liabilities view) is separate: its funding cost is not used for NII, and its balance does not follow the
   asset balance. The funding model counts contractual coupons (no discount amortization, hedge accounting or swaps),
   uses a rule-based funding policy (constant balance, starting mix, a single call rule) rather than the desk's actual
   decisions, and prices new debt at assumed spreads to SOFR and Treasuries. The sample book is bucketed from public

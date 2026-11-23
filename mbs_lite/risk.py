@@ -115,7 +115,8 @@ def _series(agg: dict, idx, sl: slice, cube: np.ndarray, rates) -> dict:
             "prepaid": avg(agg["prepaid"]), "sched": avg(agg["sched"]), "end_upb": avg(agg["end_upb"]),
             "reinv_bal": avg(agg["reinv_end"]), "cpr": np.round(cpr_from(pre, base), 3).tolist(),
             "sofr": np.round(cube[idx][:, months, rates.col("SOFR_1M")].mean(axis=0), 4).tolist(),
-            "mtg": np.round(cube[idx][:, months + 1, rates.col("MTG_30Y")].mean(axis=0), 4).tolist()}
+            "mtg": np.round(cube[idx][:, months + 1, rates.col("MTG_30Y")].mean(axis=0), 4).tolist(),
+            **({"fund_bal": avg(agg["fund_bal"]), "fund_cost0": avg(agg["fund_cost0"])} if "fund_bal" in agg else {})}
 
 
 def outcomes(proj, base_proj, rates, quantiles: list, band_pct: float) -> dict:

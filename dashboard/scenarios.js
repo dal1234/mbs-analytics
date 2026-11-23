@@ -7,8 +7,9 @@ let FOCUS = null, RFAM = 'parallel', RRAMP = false, RTEN = 't10', OVS = 0, OVM =
 const UPC = ['#A84F15', '#D9772B', '#E39455', '#F0B98C'], DNC = ['#0B3A6E', '#1F4E8C', '#4F7FBF', '#8FB0DC'];
 const SHC = ['#1F4E8C', '#0B3A6E', '#2E8B7A', '#D9772B', '#A84F15', '#7A5AA6'];
 const RTN = {t10: ['10Y Treasury', '10Y'], sofr: ['1M SOFR', 'SOFR'], mtg: ['30Y mortgage rate', 'Mortgage rate']};
-const PARTN = RSD ? Object.fromEntries(RSD.attribution_parts) : {};
-const PARTC = {prepay_coupon: '#1F4E8C', prepay_reinv: '#8FB0DC', reinv_rate: '#2E8B7A', interaction: '#9AA4AF'};
+const PARTN = RSD ? {...Object.fromEntries(RSD.attribution_parts), fund_rate: 'Funding rate (index)', fund_bal: 'Funded balance', fund_int: 'Funding interaction'} : {};
+const PARTC = {prepay_coupon: '#1F4E8C', prepay_reinv: '#8FB0DC', reinv_rate: '#2E8B7A', interaction: '#9AA4AF', fund_rate: '#A84F15', fund_bal: '#E39455', fund_int: '#C9B8A8'};
+const FUNDC = ['#A84F15', '#F0B98C'];                // funding cost at the index, the spread
 
 // ---------------------------------------------------------------- data helpers
 const famIds = f => RSD.catalog.filter(c => c.family === f).map(c => c.id);
@@ -22,13 +23,25 @@ const ovRow = id => ovOn() ? (RSD.overlays.grid[okey(OVS, OVM)] || {})[id] : nul
 const incA = (id, raw) => { const o = raw ? null : ovRow(id); return o ? o.income : RSD.annual[id].income; };
 const yrs = () => MS === 'cumulative' ? [...Array(HZ).keys()] : [HZ - 1];
 const hsum = arr => yrs().reduce((a, y) => a + (arr[y] || 0), 0);
-const hinc = (id, raw) => hsum(incA(id, raw));
-const hdel = (id, raw) => hinc(id, raw) - hinc(RBASE, raw);
+// funding (nii.js): annual cost at zero spread and funded balance-years per scenario, from the monthly series
+const yAnn = arr => { const o = []; for (let i = 0; i < arr.length; i += 12) o.push(arr.slice(i, i + 12).reduce((a, v) => a + v, 0)); return o; };
+const FANN = FON && RSD && RSD.monthly[RSD.base_id].fund_bal
+  ? Object.fromEntries(Object.entries(RSD.monthly).map(([id, m]) => [id, {c0: yAnn(m.fund_cost0), by: yAnn(m.fund_bal).map(v => v / 12)}])) : null;
+const fundA = (id, raw) => { const o = raw ? null : ovRow(id), f = o && o.fund_cost0 ? {c0: o.fund_cost0, by: o.fund_bal_years} : FANN[id];
+  return f.c0.map((c, y) => c + f.by[y] * FSP / 1e4); };
+// annual values of the measure shown (MET: nii | gross | fund), overlays included unless raw
+const metA = (id, raw, met = MET) => { if (met === 'gross' || !FANN) return incA(id, raw); const f = fundA(id, raw);
+  return met === 'fund' ? f : incA(id, raw).map((v, y) => v - f[y]); };
+const hinc = (id, raw, met = MET) => hsum(metA(id, raw, met));
+const hdel = (id, raw, met = MET) => hinc(id, raw, met) - hinc(RBASE, raw, met);
+// a scenario's place in the Monte Carlo distribution of the same measure and horizon (no overlays)
+const mcp = (id, met = MET) => met === 'gross' || !FANN ? RSD.mc_pct[id][MS][HZ - 1] : mcShare(hinc(id, true, met), met);
+const mword = (met = MET) => met === 'gross' ? 'income' : MEAS[met][1];
 const mwin = () => MS === 'cumulative' ? [0, 12 * HZ] : [12 * (HZ - 1), 12 * HZ];
 const msum = (arr, w = mwin()) => arr.slice(w[0], w[1]).reduce((a, v) => a + v, 0);
 const shocks = () => RSD.catalog.filter(c => !['base', 'reference'].includes(c.family)).map(c => c.id);
-const worstId = raw => shocks().reduce((a, id) => hdel(id, raw) < hdel(a, raw) ? id : a, shocks()[0]);
-const bestId = raw => shocks().reduce((a, id) => hdel(id, raw) > hdel(a, raw) ? id : a, shocks()[0]);
+const worstId = (raw, met = MET) => shocks().reduce((a, id) => good(hdel(id, raw, met), met) < good(hdel(a, raw, met), met) ? id : a, shocks()[0]);
+const bestId = (raw, met = MET) => shocks().reduce((a, id) => good(hdel(id, raw, met), met) > good(hdel(a, raw, met), met) ? id : a, shocks()[0]);
 const followId = () => FOCUS || RBASE;                    // monthly stack, balances, by-year
 const cmpId = () => FOCUS && FOCUS !== RBASE ? FOCUS : worstId(true);   // attribution, cohorts, waterfall
 const parFam = () => RRAMP && famIds('parallel_ramp').length ? 'parallel_ramp' : 'parallel';
@@ -37,12 +50,13 @@ const hcpr = id => { const m = RSD.monthly[id], w = mwin(); let p = 0, e = 0;
   for (let i = w[0]; i < w[1]; i++) { p += m.prepaid[i]; e += m.prepaid[i] + m.end_upb[i]; } return cprA(p, e); };
 const sline = (c, w = 2, d = '') => `<svg width="20" height="8" aria-hidden="true"><line x1="0" y1="4" x2="20" y2="4" stroke="${c}" stroke-width="${w}"${d ? ` stroke-dasharray="${d}"` : ''}/></svg>`;
 const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" text-anchor="${o.a || 'start'}"${o.click ? ` style="cursor:pointer;fill:${o.f || '#5B6572'};font-weight:${o.w || 400}" onclick="setFocus('${o.click}')"` : ` style="fill:${o.f || '#5B6572'};font-weight:${o.w || 400}${o.s ? ';font-size:' + o.s + 'px' : ''}"`}>${s}</text>`;
-const dheat = (v, mx) => { const a = Math.abs(v) / (mx || 1); let bg = 'transparent', c = '#5B6572';
-  if (Math.abs(v) >= 5e5) { if (v > 0) { bg = a < .1 ? '#EDF6F1' : a < .3 ? '#DDEEE4' : '#CFE6D8'; c = '#1F7A4D'; }
+// colour by g (the earnings direction: a higher cost is red), show v
+const dheat = (v, mx, g = v) => { const a = Math.abs(v) / (mx || 1); let bg = 'transparent', c = '#5B6572';
+  if (Math.abs(v) >= 5e5) { if (g > 0) { bg = a < .1 ? '#EDF6F1' : a < .3 ? '#DDEEE4' : '#CFE6D8'; c = '#1F7A4D'; }
     else { bg = a < .1 ? '#FBECEC' : a < .3 ? '#F7D9D9' : a < .6 ? '#F1BFBF' : '#E9A3A3'; c = a < .3 ? '#B23434' : '#8E2727'; } }
   return `<span class="heat" style="background:${bg};color:${c}">${fd(v, 0)}</span>`; };
 
-function setFocus(id){ FOCUS = (!id || FOCUS === id) ? null : id; renderRate(); if (typeof renderLiab === 'function') renderLiab(); if (typeof renderWL === 'function') renderWL(); }
+function setFocus(id){ FOCUS = (!id || FOCUS === id) ? null : id; renderRate(); if (typeof renderNII === 'function') renderNII(); if (typeof renderLiab === 'function') renderLiab(); if (typeof renderWL === 'function') renderWL(); }
 function setOv(k, v){ if (k === 's') OVS = v; else OVM = v; renderRate(); }
 function rpick(k, v){ if (k === 'fam') RFAM = v; else if (k === 'ramp') RRAMP = v; else RTEN = v; GRID_OPEN = {}; renderRate(); }
 function gridToggle(k){ GRID_OPEN[k] = !gridSecOpen(k); renderRate(); }
@@ -195,18 +209,19 @@ function gridSections(){
   return s; }
 
 function renderGrid(){
-  const Yn = RSD.years, base = incA(RBASE), bh = hinc(RBASE), secs = gridSections(), mx = Math.max(1, ...RSD.catalog.map(c => Math.abs(hdel(c.id))));
-  $('gridHead').innerHTML = `<tr><th>Scenario</th>${[...Array(Yn).keys()].map(y => `<th${yrs().includes(y) ? ' class="hz"' : ''}>Y${y + 1}</th>`).join('')}<th>${hshort()}</th><th>Δ vs base</th><th>Δ %</th><th>MC${tip('Share of the ' + K.mc_paths.toLocaleString('en-US') + ' Monte Carlo paths whose ' + 'income over the same horizon is at or below this scenario. Not shown with overlays on: the Monte Carlo has none.')}</th></tr>`;
-  const row = id => { const a = incA(id), b = id === RBASE, d = hdel(id), p = RSD.mc_pct[id][MS][HZ - 1];
+  const Yn = RSD.years, bh = hinc(RBASE), secs = gridSections(), mx = Math.max(1, ...RSD.catalog.map(c => Math.abs(hdel(c.id))));
+  $('gridHead').innerHTML = `<tr><th>Scenario</th>${[...Array(Yn).keys()].map(y => `<th${yrs().includes(y) ? ' class="hz"' : ''}>Y${y + 1}</th>`).join('')}<th>${hshort()}</th><th>Δ vs base</th><th>Δ %</th><th>MC${tip('Share of the ' + K.mc_paths.toLocaleString('en-US') + ' Monte Carlo paths whose ' + mword() + ' over the same horizon is at or below this scenario. Not shown with overlays on: the Monte Carlo has none.')}</th></tr>`;
+  const row = id => { const a = metA(id), b = id === RBASE, d = hdel(id);
     return `<tr class="click${b ? ' base' : ''}${id === FOCUS ? ' on' : ''}" onclick="setFocus('${id}')" title="${esc(RSC[id].desc)} Click to follow this scenario.">`
       + `<td>${esc(sname(id))}</td>${a.map((v, y) => `<td${yrs().includes(y) ? ' class="hz"' : ''}>${fv(v, 0)}</td>`).join('')}<td><b>${fv(hsum(a), 0)}</b></td>`
-      + `<td>${b ? '—' : dheat(d, mx)}</td><td>${b ? '—' : fpc(100 * d / bh)}</td><td>${ovOn() ? '—' : pctl(p)}</td></tr>`; };
+      + `<td>${b ? '—' : dheat(d, mx, good(d))}</td><td>${b ? '—' : Math.abs(bh) < 1e6 ? 'n/m' : fpc(100 * d / Math.abs(bh))}</td><td>${ovOn() ? '—' : pctl(mcp(id))}</td></tr>`; };
   let h = '';
   secs.forEach(s => { const open = gridSecOpen(s.key), fin = !open && s.rows.includes(FOCUS);
     h += `<tr class="sec click" onclick="gridToggle('${s.key}')"><td colspan="${Yn + 5}"><span class="car">${open ? '▾' : '▸'}</span>${s.label}${open ? '' : `<span class="cnt">${s.rows.length} scenarios${fin ? ' · following ' + esc(sname(FOCUS)) : ''}</span>`}</td></tr>`;
     if (open) h += s.rows.map(row).join(''); });
   $('grid').innerHTML = h;
-  $('gridSub').textContent = `$m · income by year, the ${hlab()} total and its change vs the base (the EaR baseline) · ${ovOn() ? `overlays: spread ${OVS ? sgnbp(OVS) + ' bp' : 'held'}, prepayment ${OVM.toFixed(2)}×` : 'no overlays'} · click a row to follow it`;
+  $('gridTitle').firstChild.textContent = FANN ? `${MEAS[MET][0]} sensitivity grid` : 'Income sensitivity grid';
+  $('gridSub').textContent = `$m · ${mword()}${MET === 'gross' ? '' : ` (funded at ${fsLabel()})`} by year, the ${hlab()} total and its change vs the base (the EaR baseline) · ${ovOn() ? `overlays: spread ${OVS ? sgnbp(OVS) + ' bp' : 'held'}, prepayment ${OVM.toFixed(2)}×` : 'no overlays'} · click a row to follow it`;
   $('gridAll').textContent = CALL ? 'Fold to the selected family' : 'Open all sections';
   const ob = (on, l, fn) => `<button type="button" class="tb${on ? ' on' : ''}" aria-pressed="${on}" onclick="${fn}">${l}</button>`, O = RSD.overlays;
   $('overlays').innerHTML = `<div class="ov"><div class="ovh"><b>Mortgage spread</b><span class="mono">${OVS ? sgnbp(OVS) + ' bp' : 'held'}</span></div><div class="grp">${O.spread_bp.map(s => ob(s === OVS, s === 0 ? 'Held' : sgnbp(s), `setOv('s',${s})`)).join('')}</div>`
@@ -220,16 +235,49 @@ function renderFollow(){
   const opts = gridSections().map(s => `<optgroup label="${s.label}">` + s.rows.map(id => `<option value="${id}"${id === FOCUS ? ' selected' : ''}>${esc(sname(id))}</option>`).join('') + '</optgroup>').join('');
   $('followSel').innerHTML = `<option value="">None (base)</option>` + opts; $('followSel').value = FOCUS || '';
   if (!FOCUS) { $('focusLine').innerHTML = `<b>Following:</b> none. Click a scenario in the grid, the rate chart or the stack, or pick one in the bar above, to follow it through the cash flows below. Attribution and cohorts show the worst scenario (${esc(sname(worstId(true)))}) until you do.`; return; }
-  const d = hdel(FOCUS, true), at = RSD.attribution[FOCUS];
+  const d = hdel(FOCUS, true), at = attParts(FOCUS), g = MDIR(MET), bv = hinc(RBASE, true);
   let why = '';
-  if (at) { const ps = Object.keys(at).filter(k => k !== 'interaction').map(k => [k, hsum(at[k])]), lo = ps.reduce((a, b) => b[1] < a[1] ? b : a), hi = ps.reduce((a, b) => b[1] > a[1] ? b : a);
-    why = (lo[1] < 0 ? ` Biggest drag: ${PARTN[lo[0]].toLowerCase()} (${fms(lo[1])})` : '') + (hi[1] > 0 ? `${lo[1] < 0 ? ', offset by' : ' Biggest lift:'} ${PARTN[hi[0]].toLowerCase()} (${fms(hi[1])})` : '') + '.'; }
-  $('focusLine').innerHTML = `<b>Following ${esc(sname(FOCUS))}:</b> ${hlab()} income ${fm(hinc(FOCUS, true))}` + (FOCUS === RBASE ? ' (the base).' : ` (${fms(d)} vs base, ${fpc(100 * d / hinc(RBASE, true))}), ${pctl(RSD.mc_pct[FOCUS][MS][HZ - 1])} of the Monte Carlo. CPR ${fp(hcpr(FOCUS))} vs ${fp(hcpr(RBASE))} in the base.${why}`)
+  if (at) { const ps = Object.keys(at).filter(k => k !== 'interaction' && k !== 'fund_int').map(k => [k, g * hsum(at[k])]), lo = ps.reduce((a, b) => b[1] < a[1] ? b : a), hi = ps.reduce((a, b) => b[1] > a[1] ? b : a);
+    why = (lo[1] < 0 ? ` Biggest drag: ${PARTN[lo[0]].toLowerCase()} (${fms(g * lo[1])})` : '') + (hi[1] > 0 ? `${lo[1] < 0 ? ', offset by' : ' Biggest lift:'} ${PARTN[hi[0]].toLowerCase()} (${fms(g * hi[1])})` : '') + '.'; }
+  $('focusLine').innerHTML = `<b>Following ${esc(sname(FOCUS))}:</b> ${hlab()} ${mword()} ${fm(hinc(FOCUS, true))}` + (FOCUS === RBASE ? ' (the base).' : ` (${fms(d)} vs base${Math.abs(bv) < 1e6 ? '' : ', ' + fpc(100 * d / Math.abs(bv))}), ${pctl(mcp(FOCUS))} of the Monte Carlo. CPR ${fp(hcpr(FOCUS))} vs ${fp(hcpr(RBASE))} in the base.${why}`)
     + ` <button type="button" class="dl" onclick="setFocus(null)">Clear</button>`; }
 
 // ---------------------------------------------------------------- monthly income stack (followed scenario)
+// income above the axis (coupon, reinvestment), funding cost below it (index, spread), NII line; base NII dashed
+function pnlSvg(id){
+  const M = RSD.monthly[id], BM = RSD.monthly[RBASE], n = RSD.months, isB = id === RBASE, w = mwin();
+  const inc = m => i => m.interest[i] + m.reinv[i], fc = m => i => fcost(m.fund_cost0[i], m.fund_bal[i]), nii = m => i => inc(m)(i) - fc(m)(i);
+  const W = 1100, H = 300, L = 56, Rr = 14, Tp = 12, Bt = 272, bw = (W - L - Rr) / n, ix = [...Array(n).keys()];
+  const top = Math.max(...ix.map(inc(M))), bot = Math.max(...ix.map(fc(M))), [lo, hi, step] = niceTicks(-bot / 1e6, top / 1e6, 6);
+  const Yv = v => Tp + (hi - v / 1e6) / (hi - lo) * (Bt - Tp), X = i => L + i * bw, y0 = Yv(0);
+  let g = `<rect x="${X(w[0]).toFixed(1)}" y="${Tp}" width="${(X(w[1]) - X(w[0])).toFixed(1)}" height="${Bt - Tp}" fill="#B23434" fill-opacity="0.04"/>`;
+  for (let v = lo; v <= hi + 1e-9; v += step) g += `<line x1="${L}" x2="${W - Rr}" y1="${Yv(v * 1e6).toFixed(1)}" y2="${Yv(v * 1e6).toFixed(1)}" stroke="${Math.abs(v) < 1e-9 ? '#9AA4AF' : '#E3E7EC'}"/>` + T(L - 6, (Yv(v * 1e6) + 3).toFixed(1), num(v, step < 1 ? 1 : 0), {a: 'end'});
+  for (let i = 0; i < n; i++) { const c = M.interest[i], r = M.reinv[i], f0 = M.fund_cost0[i], fs = fcost(f0, M.fund_bal[i]) - f0, x = (X(i) + 0.5).toFixed(1), bwd = Math.max(1, bw - 1).toFixed(1), op = i >= w[0] && i < w[1] ? 1 : 0.45;
+    g += `<rect x="${x}" y="${Yv(c).toFixed(1)}" width="${bwd}" height="${(y0 - Yv(c)).toFixed(1)}" fill="#1F4E8C" fill-opacity="${op}"/><rect x="${x}" y="${Yv(c + r).toFixed(1)}" width="${bwd}" height="${(Yv(c) - Yv(c + r)).toFixed(1)}" fill="#8FB0DC" fill-opacity="${op}"/>`
+      + `<rect x="${x}" y="${y0.toFixed(1)}" width="${bwd}" height="${(Yv(-f0) - y0).toFixed(1)}" fill="${FUNDC[0]}" fill-opacity="${op}"/>`
+      + (fs > 0 ? `<rect x="${x}" y="${Yv(-f0).toFixed(1)}" width="${bwd}" height="${(Yv(-f0 - fs) - Yv(-f0)).toFixed(1)}" fill="${FUNDC[1]}" fill-opacity="${op}"/>` : '')
+      + `<rect x="${X(i).toFixed(1)}" y="${Tp}" width="${bw.toFixed(1)}" height="${Bt - Tp}" fill="transparent"><title>${mlab(i + 1)}: coupon $${fv(c)}m + reinvestment $${fv(r)}m = income $${fv(c + r)}m · funding $${fv(f0 + fs)}m (${fp(M.fund_rate[i], 2)} index ${fs >= 0 ? '+' : MINUS} spread $${fv(Math.abs(fs), 1)}m) on $${num(M.fund_bal[i] / 1e9, 2)}bn · NII $${fv(c + r - f0 - fs)}m${isB ? '' : ` · base NII $${fv(nii(BM)(i))}m`}</title></rect>`; }
+  const ln = (f, c, wd, d) => `<polyline points="${ix.map(i => (X(i) + bw / 2).toFixed(1) + ',' + Yv(f(i)).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="${wd}"${d ? ` stroke-dasharray="${d}"` : ''} pointer-events="none"/>`;
+  if (!isB) g += ln(nii(BM), PURPLE, 1.5, '4 3');
+  g += ln(nii(M), '#15202B', 2.2);
+  for (let i = 0; i < n; i += 12) g += T((X(i) + bw / 2).toFixed(1), Bt + 14, mlab(i + 1), {a: 'middle'});
+  g += T(L, H - 2, '$m per month · income above the line, funding cost below');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Monthly income, funding cost and net interest income, ${esc(sname(id))}">${g}</svg>`; }
+const pnlLegend = isB => `<span><span class="sw" style="background:#1F4E8C"></span>Coupon</span><span><span class="sw" style="background:#8FB0DC"></span>Reinvestment</span>`
+  + `<span><span class="sw" style="background:${FUNDC[0]}"></span>Funding at ${SERIES_NAME[AF.index]}</span><span><span class="sw" style="background:${FUNDC[1]}"></span>Funding spread (${num(FSP, FSP % 1 ? 1 : 0)} bp)</span>`
+  + `<span>${sline('#15202B', 2.2)}Net interest income</span>` + (isB ? '' : `<span>${sline(PURPLE, 1.5, '4 3')}Base NII</span>`);
 function renderMonthly(){
   const id = followId(), M = RSD.monthly[id], BM = RSD.monthly[RBASE], n = RSD.months, isB = id === RBASE, w = mwin();
+  if (FANN && MET !== 'gross') {
+    $('tsChart').innerHTML = pnlSvg(id); $('tsLegend').innerHTML = pnlLegend(isB);
+    $('tsTitle').firstChild.textContent = `Monthly income, funding cost and NII — ${sname(id)}`;
+    $('tsSub').textContent = `$m per month · funded at ${fsLabel()} · ${hlab()} window shaded · ${isB ? 'follow a scenario to compare it with the base' : 'base NII dashed'} · hover a month for the numbers · no overlays`;
+    const fsum = m => { let t = 0; for (let i = w[0]; i < w[1]; i++) t += fcost(m.fund_cost0[i], m.fund_bal[i]); return t; };
+    const gI = msum(M.interest) + msum(M.reinv), fI = fsum(M), nI = gI - fI, nB = msum(BM.interest) + msum(BM.reinv) - fsum(BM), fb = msum(M.fund_bal) / 12;
+    $('tsTiles').innerHTML = [[`Gross income, ${hlab()}`, fm(gI)], ['Funding cost', fm(fI)], ['NII', fm(nI)], ['NII vs base', isB ? '—' : fms(nI - nB)],
+      ['NIM (annualised)', fp(100 * nI / fb, 2)], ['CPR over the horizon', fp(hcpr(id))]]
+      .map(([a, b]) => `<div class="tile"><span class="l">${a}</span><span class="mono">${b}</span></div>`).join('');
+    return; }
   const tot = i => M.interest[i] + M.reinv[i], btot = i => BM.interest[i] + BM.reinv[i];
   const W = 1100, H = 260, L = 56, Rr = 14, Tp = 12, Bt = 232, bw = (W - L - Rr) / n;
   const vmax = Math.max(...[...Array(n).keys()].map(i => Math.max(tot(i), btot(i)))), [lo, hi, step] = niceTicks(0, vmax / 1e6, 5);
@@ -255,6 +303,9 @@ function renderMonthly(){
 
 // ---------------------------------------------------------------- income stack by scenario
 function renderStack(){
+  if (FANN && MET !== 'gross') return renderStackF();
+  $('stackTitle').firstChild.textContent = 'Income by scenario';
+  $('stackLegend').innerHTML = `<span><span class="sw" style="background:#1F4E8C"></span>Coupon</span><span><span class="sw" style="background:#8FB0DC"></span>Reinvestment</span><span style="margin-left:auto;color:#5B6572">Income · Δ vs base, $m</span>`;
   const ids = [...gridSections()[0].rows, ...famIds('shape')], w = mwin(), comp = id => [msum(RSD.monthly[id].interest), msum(RSD.monthly[id].reinv)];
   const mx = Math.max(...ids.map(id => comp(id)[0] + comp(id)[1]));
   $('stack').innerHTML = ids.map(id => { const [c, r] = comp(id), b = id === RBASE;
@@ -262,6 +313,16 @@ function renderStack(){
       + `<div style="display:flex;height:16px"><div style="width:${(100 * c / mx).toFixed(2)}%;background:#1F4E8C"></div><div style="width:${(100 * r / mx).toFixed(2)}%;background:#8FB0DC"></div></div>`
       + `<div class="mono" style="text-align:right${b ? ';font-weight:600' : ''}">${fv(c + r, 0)}</div><div class="mono" style="text-align:right;color:${b ? '#5B6572' : (c + r - msum(RSD.monthly[RBASE].interest) - msum(RSD.monthly[RBASE].reinv)) < 0 ? '#B23434' : '#1F7A4D'}">${b ? '' : fd(c + r - msum(RSD.monthly[RBASE].interest) - msum(RSD.monthly[RBASE].reinv), 0)}</div></div>`; }).join('');
   $('stackSub').textContent = `$m · ${hlab()} income by component · the parallel family picked in the rate card, then the curve shapes · last column: change vs base · no overlays`; }
+function renderStackF(){
+  const ids = [...gridSections()[0].rows, ...famIds('shape')], gI = id => hinc(id, true, 'gross'), fC = id => hinc(id, true, 'fund');
+  const mx = Math.max(...ids.map(id => Math.max(gI(id), fC(id)))), bh = hinc(RBASE, true);
+  $('stackTitle').firstChild.textContent = `Income and funding cost by scenario`;
+  $('stackLegend').innerHTML = `<span><span class="sw" style="background:#1F4E8C"></span>Gross income</span><span><span class="sw" style="background:${FUNDC[0]}"></span>Funding cost</span><span style="margin-left:auto;color:#5B6572">${MEAS[MET][1]} · Δ vs base, $m</span>`;
+  $('stack').innerHTML = ids.map(id => { const g = gI(id), f = fC(id), v = hinc(id, true), d = v - bh, b = id === RBASE;
+    return `<div class="srow click${id === FOCUS ? ' on' : ''}" onclick="setFocus('${id}')" title="${esc(sname(id))}: gross income $${fv(g, 0)}m − funding $${fv(f, 0)}m = NII $${fv(g - f, 0)}m · click to follow"><div style="${b ? 'font-weight:600;' : ''}overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sname(id))}</div>`
+      + `<div style="display:flex;flex-direction:column;gap:1px"><div style="height:9px;width:${(100 * g / mx).toFixed(2)}%;background:#1F4E8C"></div><div style="height:7px;width:${(100 * f / mx).toFixed(2)}%;background:${FUNDC[0]}"></div></div>`
+      + `<div class="mono" style="text-align:right${b ? ';font-weight:600' : ''}">${fv(v, 0)}</div><div class="mono" style="text-align:right;color:${b ? '#5B6572' : good(d) < 0 ? '#B23434' : '#1F7A4D'}">${b ? '' : fd(d, 0)}</div></div>`; }).join('');
+  $('stackSub').textContent = `$m · ${hlab()} gross income and funding cost (${fsLabel()}) · the gap is NII · the parallel family picked in the rate card, then the curve shapes · last columns: ${MEAS[MET][1]} and its change vs base · no overlays`; }
 
 // ---------------------------------------------------------------- drivers: CPR and the reinvestment rate by month
 function mini(id, key, title, fmt, pick){ const W = 340, H = 200, L = 36, Rr = 262, Tp = 20, Bt = 170, n = RSD.months;
@@ -284,17 +345,34 @@ function renderDrivers(){
   $('driversSub').textContent = `By month over ${RSD.months} months · highlighted: ${pick.map(p => p[1]).join(', ')}; every other scenario in gray`; }
 
 // ---------------------------------------------------------------- attribution
+// Income parts come from the run (one rate at a time from the base path). Funding parts are exact here: the funded
+// balance moves only with the mortgage rate (prepayments) and the cost with the index, so
+//   Δ cost = base balance × Δ index (funding rate) + Δ balance × base rate incl. spread (funded balance) + the rest.
+// For NII the funding parts enter with the opposite sign (a higher cost lowers NII); the parts add up exactly.
+function attParts(id, met = MET){
+  const at = RSD.attribution[id]; if (!at) return null;
+  if (met === 'gross' || !FANN) return {...at};
+  const m = RSD.monthly[id], b = RSD.monthly[RBASE], R = [], B = [], Tt = [];
+  for (let i = 0; i < RSD.months; i++) { const fb = b.fund_bal[i], fs = m.fund_bal[i], rb = b.fund_rate[i] + FSP / 100, rs = m.fund_rate[i] + FSP / 100;
+    R.push(fb * (rs - rb) / 1200); B.push((fs - fb) * rb / 1200); Tt.push(fcost(m.fund_cost0[i], fs) - fcost(b.fund_cost0[i], fb)); }
+  const r = yAnn(R), bl = yAnn(B), t = yAnn(Tt), f = {fund_rate: r, fund_bal: bl, fund_int: t.map((x, y) => x - r[y] - bl[y])};
+  if (met === 'fund') return f;
+  const neg = a => a.map(v => -v);
+  return {...at, fund_rate: neg(f.fund_rate), fund_bal: neg(f.fund_bal), fund_int: neg(f.fund_int)}; }
 function renderAttribution(){
-  const id = cmpId(), at = RSD.attribution[id], keys = Object.keys(PARTN);
+  const id = cmpId(), at = attParts(id);
   if (!at) { $('atBars').innerHTML = '<div class="note">No attribution for the base.</div>'; return; }
-  const v = Object.fromEntries(keys.map(k => [k, hsum(at[k])])), tot = keys.reduce((a, k) => a + v[k], 0), mx = Math.max(1, ...keys.map(k => Math.abs(v[k])));
-  $('atTitle').firstChild.textContent = `Why income moves — ${sname(id)}, ${hlab()}`;
-  $('atBars').innerHTML = `<table class="g"><tbody><tr class="base"><td>Base income</td><td></td><td>${fv(hinc(RBASE, true), 0)}</td></tr>`
-    + keys.map(k => `<tr><td><span class="sw" style="background:${PARTC[k]};margin-right:6px"></span>${PARTN[k]}</td><td style="text-align:left;width:45%"><span class="bar" style="width:${Math.max(1, 200 * Math.abs(v[k]) / mx).toFixed(0)}px;background:${v[k] < 0 ? '#B23434' : '#1F7A4D'}"></span></td><td>${fd(v[k])}</td></tr>`).join('')
-    + `<tr class="base"><td>${esc(sname(id))} income</td><td></td><td>${fv(hinc(id, true), 0)} <span style="color:#5B6572;font-weight:400">(${fd(tot)})</span></td></tr></tbody></table>`;
+  const keys = Object.keys(at), v = Object.fromEntries(keys.map(k => [k, hsum(at[k])])), tot = keys.reduce((a, k) => a + v[k], 0), mx = Math.max(1, ...keys.map(k => Math.abs(v[k])));
+  const lab = MET === 'gross' ? 'income' : MEAS[MET][1];
+  $('atTitle').firstChild.textContent = `Why ${lab} moves — ${sname(id)}, ${hlab()}`;
+  $('atSub').textContent = `$m · follows the scenario you pick (default: the worst at this horizon) · the parts add up to the total` + (MET === 'nii' ? ` · funding at ${fsLabel()}: a lower cost adds to NII` : MET === 'fund' ? ` · change in funding cost at ${fsLabel()}: red = higher cost` : '');
+  const sec = k => MET === 'nii' && k === 'fund_rate' ? `<tr class="sec"><td colspan="3">Funding cost (${fsLabel()})</td></tr>` : MET === 'nii' && k === 'prepay_coupon' ? `<tr class="sec"><td colspan="3">Gross income</td></tr>` : '';
+  $('atBars').innerHTML = `<table class="g"><tbody><tr class="base"><td>Base ${lab}</td><td></td><td>${fv(hinc(RBASE, true), 0)}</td></tr>`
+    + keys.map(k => sec(k) + `<tr><td><span class="sw" style="background:${PARTC[k]};margin-right:6px"></span>${PARTN[k]}</td><td style="text-align:left;width:45%"><span class="bar" style="width:${Math.max(1, 200 * Math.abs(v[k]) / mx).toFixed(0)}px;background:${good(v[k]) < 0 ? '#B23434' : '#1F7A4D'}"></span></td><td>${fd(v[k])}</td></tr>`).join('')
+    + `<tr class="base"><td>${esc(sname(id))} ${lab}</td><td></td><td>${fv(hinc(id, true), 0)} <span style="color:#5B6572;font-weight:400">(${fd(tot)})</span></td></tr></tbody></table>`;
   const ids = shocks();
   $('atHead').innerHTML = `<tr><th>Scenario</th>${keys.map(k => `<th>${PARTN[k]}</th>`).join('')}<th>Total</th></tr>`;
-  $('atTable').innerHTML = ids.map(s => { const a = RSD.attribution[s]; return `<tr class="click${s === id ? ' on' : ''}" onclick="setFocus('${s}')"><td>${esc(sname(s))}</td>${keys.map(k => `<td>${fd(hsum(a[k]))}</td>`).join('')}<td><b>${fd(keys.reduce((t, k) => t + hsum(a[k]), 0))}</b></td></tr>`; }).join(''); }
+  $('atTable').innerHTML = ids.map(s => { const a = attParts(s); return `<tr class="click${s === id ? ' on' : ''}" onclick="setFocus('${s}')"><td>${esc(sname(s))}</td>${keys.map(k => `<td>${fd(hsum(a[k]))}</td>`).join('')}<td><b>${fd(keys.reduce((t, k) => t + hsum(a[k]), 0))}</b></td></tr>`; }).join(''); }
 
 // ---------------------------------------------------------------- balances and rates, by year, waterfall
 function lchart(series, yfmt){ const W = 560, H = 210, L = 56, R = 16, Tp = 12, Bm = 26, n = series[0].y.length;
@@ -314,14 +392,22 @@ function renderCash(){
   $('cashTitle').firstChild.textContent = `Balances and rates — ${sname(id)}`;
   $('cashSub').textContent = `${sname(id)} month by month` + (isB ? ' · follow a scenario to compare it with the base' : ' · base dashed');
   $('cashLegend').innerHTML = `<span>${sline('#15202B')}MBS balance $bn</span><span>${sline('#8FB0DC')}Reinvested balance $bn</span><span>${sline('#A84F15')}30Y mortgage rate</span><span>${sline('#1F4E8C')}1M SOFR</span>` + (isB ? '' : `<span>${sline('#9AA4AF', 1.2, '4 3')}Base</span>`);
-  const A = RSD.annual[id], BA = RSD.annual[RBASE];
+  const A = RSD.annual[id], BA = RSD.annual[RBASE], F = FANN ? fundA(id, true) : null, BF = FANN ? fundA(RBASE, true) : null;
   let cum = 0;
   $('byyearTitle').firstChild.textContent = `${isB ? 'Base' : sname(id)} by year`;
-  $('byyear').innerHTML = A.income.map((v, y) => { cum += v; return `<tr${yrs().includes(y) ? ' class="hzr"' : ''}><td>Y${y + 1}</td><td>${fv(A.begin_upb[y], 0)}</td><td>${fv(A.end_upb[y], 0)}</td><td>${fv(A.sched[y], 0)}</td><td>${fv(A.prepaid[y], 0)}</td><td>${fp(A.cpr[y])}</td><td>${fv(A.interest[y])}</td><td>${fv(A.reinv[y])}</td><td><b>${fv(v)}</b></td><td>${fv(cum, 0)}</td><td>${isB ? '—' : fd(v - BA.income[y])}</td></tr>`; }).join('');
+  $('byyearHead').innerHTML = `<tr><th>Year</th><th>Begin UPB</th><th>End UPB</th><th>Sched</th><th>Prepaid</th><th>CPR</th><th>Coupon</th><th>Reinvest</th><th>${F ? 'Gross income' : 'Income'}</th>`
+    + (F ? `<th>Funding</th><th>NII</th>` : '') + `<th>Cum. ${F ? MEAS[MET][1] : ''}</th><th>Δ ${F ? MEAS[MET][1] + ' ' : ''}vs base</th></tr>`;
+  const mv = (y, a, f) => !F || MET === 'gross' ? a.income[y] : MET === 'fund' ? f[y] : a.income[y] - f[y];
+  $('byyear').innerHTML = A.income.map((v, y) => { const x = mv(y, A, F); cum += x; return `<tr${yrs().includes(y) ? ' class="hzr"' : ''}><td>Y${y + 1}</td><td>${fv(A.begin_upb[y], 0)}</td><td>${fv(A.end_upb[y], 0)}</td><td>${fv(A.sched[y], 0)}</td><td>${fv(A.prepaid[y], 0)}</td><td>${fp(A.cpr[y])}</td><td>${fv(A.interest[y])}</td><td>${fv(A.reinv[y])}</td><td>${F ? fv(v) : `<b>${fv(v)}</b>`}</td>`
+    + (F ? `<td>${fv(F[y])}</td><td><b>${fv(v - F[y])}</b></td>` : '') + `<td>${fv(cum, 0)}</td><td>${isB ? '—' : fd(x - mv(y, BA, BF))}</td></tr>`; }).join('');
   const c = cmpId(), CM = RSD.monthly[c], w = mwin(), endv = (m, k) => m[k][w[1] - 1];
-  const lines = [['Coupon income', m => msum(m.interest)], ['Reinvestment income', m => msum(m.reinv)], ['Total income', m => msum(m.interest) + msum(m.reinv), 1],
+  const fsum = (m, part) => { let t = 0; for (let i = w[0]; i < w[1]; i++) t += part === 0 ? m.fund_cost0[i] : part === 1 ? fcost(m.fund_cost0[i], m.fund_bal[i]) - m.fund_cost0[i] : fcost(m.fund_cost0[i], m.fund_bal[i]); return t; };
+  const lines = [['Coupon income', m => msum(m.interest)], ['Reinvestment income', m => msum(m.reinv)], [FANN ? 'Gross interest income' : 'Total income', m => msum(m.interest) + msum(m.reinv), 1],
+    ...(FANN ? [[`Funding at ${SERIES_NAME[AF.index]}`, m => fsum(m, 0)], [`Funding spread (${num(FSP, FSP % 1 ? 1 : 0)} bp)`, m => fsum(m, 1)], ['Funding cost', m => fsum(m, 2), 1],
+      ['Net interest income', m => msum(m.interest) + msum(m.reinv) - fsum(m, 2), 1]] : []),
     ['Scheduled principal (leaves the book)', m => msum(m.sched)], ['Prepaid principal (reinvested)', m => msum(m.prepaid)],
-    ['MBS balance at the end', m => endv(m, 'end_upb'), 1], ['Reinvested balance at the end', m => endv(m, 'reinv_bal')]];
+    ['MBS balance at the end', m => endv(m, 'end_upb'), 1], ['Reinvested balance at the end', m => endv(m, 'reinv_bal')],
+    ...(FANN ? [['Funded balance at the end (= assets)', m => endv(m, 'end_upb') + endv(m, 'reinv_bal')]] : [])];
   $('wfTitle').firstChild.textContent = `Cash flows — base vs ${sname(c)}, ${hlab()}`; $('wfS').textContent = sname(c);
   $('waterfall').innerHTML = lines.map(([l, f, b]) => { const x = f(BMm), y = f(CM); return `<tr${b ? ' class="base"' : ''}><td>${l}</td><td>${fv(x, 0)}</td><td>${fv(y, 0)}</td><td>${fd(y - x, 0)}</td></tr>`; }).join(''); }
 
@@ -333,7 +419,7 @@ function renderCohorts(){
   const rows = [...Array(n).keys()].map(i => ({i, base: s(C.income[RBASE], i), scen: s(C.income[id], i)})).map(r => ({...r, d: r.scen - r.base})).sort((a, b) => a.d - b.d);
   const tot = rows.reduce((a, r) => a + r.d, 0), show = RCALL ? rows : rows.slice(0, 25), U = C.upb.reduce((a, v) => a + v, 0);
   $('cohortTitle').firstChild.textContent = `Cohorts — ${sname(id)} vs base, ${hlab()}`;
-  $('cohortSub').textContent = `$m · grouped by ${C.by.join(', ')} · largest losses first · ${n} cohorts · the differences add up to the scenario's change vs base (${fms(tot)})`;
+  $('cohortSub').textContent = `$m · gross income · grouped by ${C.by.join(', ')} · largest losses first · ${n} cohorts · the differences add up to the scenario's change in gross income vs base (${fms(tot)})` + (FANN && MET !== 'gross' ? ' · funding is not split by cohort' : '');
   $('cohorts').innerHTML = show.map(r => { const i = r.i; return `<tr><td>${esc(C.labels[i])}</td><td>${C.positions[i]}</td><td>${fv(C.upb[i], 0)}</td><td>${num(C.coupon[i], 2)}</td><td>${num(C.wac[i], 2)}</td><td>${fp(cpr(RBASE, i))}</td><td>${fp(cpr(id, i))}</td><td>${fv(r.base)}</td><td>${fv(r.scen)}</td><td>${dheat(r.d, Math.abs(rows[0].d))}</td><td>${tot ? fp(100 * r.d / tot) : '—'}</td><td>${fbp(1e4 * r.d / C.upb[i] / ys.length)}</td></tr>`; }).join('')
     + `<tr class="base"><td>Total</td><td>${C.positions.reduce((a, v) => a + v, 0)}</td><td>${fv(U, 0)}</td><td></td><td></td><td></td><td></td><td>${fv(rows.reduce((a, r) => a + r.base, 0))}</td><td>${fv(rows.reduce((a, r) => a + r.scen, 0))}</td><td>${dheat(tot, Math.abs(tot))}</td><td>100.0%</td><td>${fbp(1e4 * tot / U / ys.length)}</td></tr>`;
   $('cohortAll').textContent = RCALL ? 'Show top 25' : `Show all ${n}`; $('cohortAll').hidden = n <= 25; }
@@ -345,7 +431,8 @@ function renderRate(){
 
 // CSV of the grid as shown (overlays included)
 function gridCsv(){
-  const Yn = RSD.years, head = ['scenario_id', 'scenario', 'family', ...[...Array(Yn).keys()].map(y => 'income_y' + (y + 1)), 'horizon_income', 'change_vs_base', 'change_pct', 'mc_percentile', 'mortgage_spread_bp', 'prepay_multiplier'];
-  const rows = RSD.catalog.map(c => { const a = incA(c.id), d = hdel(c.id); return [c.id, '"' + c.name + '"', c.family, ...a.map(v => v.toFixed(0)), hsum(a).toFixed(0), d.toFixed(0), (100 * d / hinc(RBASE)).toFixed(3), ovOn() ? '' : RSD.mc_pct[c.id][MS][HZ - 1].toFixed(4), OVS, OVM].join(','); });
+  const mk = MET === 'gross' ? 'income' : MET === 'fund' ? 'funding_cost' : 'nii';
+  const Yn = RSD.years, head = ['scenario_id', 'scenario', 'family', ...[...Array(Yn).keys()].map(y => mk + '_y' + (y + 1)), 'horizon_' + mk, 'change_vs_base', 'change_pct', 'mc_percentile', 'mortgage_spread_bp', 'prepay_multiplier', 'funding_spread_bp'];
+  const rows = RSD.catalog.map(c => { const a = metA(c.id), d = hdel(c.id); return [c.id, '"' + c.name + '"', c.family, ...a.map(v => v.toFixed(0)), hsum(a).toFixed(0), d.toFixed(0), (100 * d / Math.abs(hinc(RBASE))).toFixed(3), ovOn() ? '' : mcp(c.id).toFixed(4), OVS, OVM, MET === 'gross' ? '' : FSP].join(','); });
   const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([[head.join(','), ...rows].join('\n')], {type: 'text/csv'}));
-  el.download = `rate_scenarios_${MS}_${HZ}y_${D.meta.as_of}.csv`; document.body.appendChild(el); el.click(); el.remove(); }
+  el.download = `rate_scenarios_${mk}_${MS}_${HZ}y_${D.meta.as_of}.csv`; document.body.appendChild(el); el.click(); el.remove(); }

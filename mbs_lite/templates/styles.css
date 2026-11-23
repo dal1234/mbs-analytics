@@ -169,3 +169,14 @@ th.hz,td.hz{background:#FBF4F4}tr.hzr td{background:#FBF6F6}
 .rsg{margin-top:10px}.rsh{display:flex;align-items:center;gap:6px;margin-bottom:4px}.rsn{font-size:11px;color:var(--muted);font-weight:600}
 .rsl{list-style:none;margin:0 0 0 6px;padding:0 0 0 10px;border-left:2px solid}
 .rsl li{font-size:12px;line-height:1.35;padding:3px 0;color:#2A3744;cursor:default}
+/* net interest income: KPI groups, the funding-spread input, the income statement */
+.kgl{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin:22px 0 0}
+.kgl + .kpis{margin-top:8px}
+.fspin{gap:4px}.fsidx{font-size:12px;color:var(--ink);white-space:nowrap}
+.fspin input{font:600 12px Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);width:64px;border:1px solid #C9D1DA;border-radius:6px;padding:4px 6px;text-align:right;background:#fff}
+.muted{color:var(--muted);font-size:11px}
+table.isr tr.tot td{font-weight:700}
+table.isr tr.sub1 td{color:var(--muted);font-size:11px;padding-top:2px}
+table.isr tr.sub1 td:first-child{padding-left:20px}
+table.isr tr.nii td{background:#EEF3F9;border-top:1px solid #C9D1DA}
+table.isr tr.nii td.hz{background:#E6EAF2}

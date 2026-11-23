@@ -14,6 +14,7 @@ import pandas as pd
 from . import __version__
 from . import funding as fund
 from . import history as hist
+from . import nii as niim
 from . import scenarios as scen
 from . import validation as val
 from . import wholeloans as wl
@@ -87,6 +88,11 @@ def run(cfg: dict, log=print, write_outputs: bool = True, write_dashboard: bool 
     log(f"Projecting the baseline and {rates.n_paths} official paths x {pf.n} CUSIPs x {H} months ...")
     base = project(df, rates.baseline_cube(), rates, prepay, inc, H, groups=codes, mean_detail=True)
     off = project(df, rates.mc, rates, prepay, inc, H, groups=codes, mean_detail=True)
+    fs = niim.settings(cfg)              # NII: assets funded at an index + spread (spread-free parts kept per path)
+    if fs["enabled"]:
+        niim.attach(base, rates.baseline_cube(), rates, fs)
+        niim.attach(off, rates.mc, rates, fs)
+        log(f"Funding    assets funded at {fs['index']} + {fs['spread_bp']:g} bp (the dashboard takes any spread)")
     if tail_n == rates.n_paths:                      # official run carries the 99% measures too (one path set)
         off_ear = ear(off, base, confs=(0.95, 0.99), es_confs=(0.95, 0.99), antithetic=anti, bins=bins)
         tail_ear = off_ear
@@ -99,7 +105,7 @@ def run(cfg: dict, log=print, write_outputs: bool = True, write_dashboard: bool 
     tails = tail_attribution(df, codes, labels, off, base, float(rk.get("tail_pct", 5)))
     decisions = _decisions(df, rates, prepay, inc, H, int(rk.get("decision_paths", 500)), anti, log)
 
-    rs = scen.run(df, rates, prepay, inc, H, cfg.get("scenarios") or {}, codes, labels, off.agg["income"], log)
+    rs = scen.run(df, rates, prepay, inc, H, cfg.get("scenarios") or {}, codes, labels, off.agg["income"], log, fs=fs)
     rs["cohorts"]["by"] = list(rk.get("cohort_by", ["product", "coupon", "vintage"]))
     # liabilities: separate from asset income for now (same scenarios and paths, not netted)
     fd = fund.run(cfg.get("funding") or {}, rates, rs["_cube"], rs["catalog"], H, log)
@@ -143,12 +149,17 @@ def run(cfg: dict, log=print, write_outputs: bool = True, write_dashboard: bool 
             idx = band(v, float(q), float(rk.get("band_pct", 5)))
             details[f"P{int(q):02d}"] = project(df, rates.mc[idx], rates, prepay, inc, H, mean_detail=True).detail
     checks = _checks(pf, rates, off, details, outs, tails, inc, v4, v6, v58)
-    checks[-1:-1] = _scenario_checks(rs, base) + _funding_checks(fd, cfg.get("funding") or {}) + _wholeloan_checks(wd)
+    nii_ear = niim.ear_nii(off, base, fs["spread_bp"], anti, bins) if fs["enabled"] else None
+    checks[-1:-1] = (_scenario_checks(rs, base) + (niim.checks(off, inc, fs) if fs["enabled"] else [])
+                     + _funding_checks(fd, cfg.get("funding") or {}) + _wholeloan_checks(wd))
     if write_outputs:
         out = Path(cfg["outputs"]["dir"])
         out.mkdir(parents=True, exist_ok=True)
-        files = _write_outputs(out, df, rates, off, details, off_ear, tail_ear, outs, tails, checks, v4, v6, v58)
-        for name, frame in [*scen.frames(rs, rates).items(), *(fund.frames(fd).items() if fd else []), *(wl.frames(wd).items() if wd else [])]:
+        files = _write_outputs(out, df, rates, off, details, off_ear, tail_ear, outs, tails, checks, v4, v6, v58,
+                               fs.get("spread_bp", 0.0))
+        nf = {"ear_by_horizon_nii.csv": niim.ear_frame(nii_ear, fs["spread_bp"]),
+              "mc_path_nii.csv": niim.path_frame(off, fs["spread_bp"])} if nii_ear else {}
+        for name, frame in [*nf.items(), *scen.frames(rs, rates).items(), *(fund.frames(fd).items() if fd else []), *(wl.frames(wd).items() if wd else [])]:
             frame.to_csv(out / name, index=False, float_format="%.6f")
             files.append(name)
         log(f"Wrote {len(files)} files to {out}")
@@ -157,6 +168,10 @@ def run(cfg: dict, log=print, write_outputs: bool = True, write_dashboard: bool 
         data = _dashboard_data(cfg, pf, rates, prepay, off_ear, tail_ear, outs, tails, checks, port_wal, run_at,
                                base, v4, v6, v58)
         data["decisions"] = decisions
+        if fs["enabled"]:
+            data["asset_funding"] = {**fs, "ear_at_default": nii_ear}
+            data["mc_paths"] = niim.path_payload(off)
+            data["baseline_monthly"].update(niim.baseline_payload(base))
         data["rate_specific"] = scen.public(rs)
         data["funding"] = fund.public(fd)
         data["whole_loans"] = wl.public(wd)
@@ -332,7 +347,8 @@ def _ear_frame(off_ear, tail_ear) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _write_outputs(out: Path, df, rates, off, details, off_ear, tail_ear, outs, tails, checks, v4, v6, v58) -> list:
+def _write_outputs(out: Path, df, rates, off, details, off_ear, tail_ear, outs, tails, checks, v4, v6, v58, sp: float = 0.0) -> list:
+    """``sp``: funding spread (bp) for the funding cost and NII columns of outcome_monthly.csv."""
     files = []
 
     def save(frame, name):
@@ -355,7 +371,11 @@ def _write_outputs(out: Path, df, rates, off, details, off_ear, tail_ear, outs, 
                                           "interest_income": r["interest"], "reinvest_income": r["reinv"], "total_income": r["income"],
                                           "scheduled_principal": r["sched"], "prepaid_upb": r["prepaid"], "end_upb": r["end_upb"],
                                           "reinvest_balance_end": r["reinv_bal"], "cpr": r["cpr"], "reinvest_rate": r["sofr"],
-                                          "mortgage_rate_30y": r["mtg"]}))
+                                          "mortgage_rate_30y": r["mtg"],
+                                          **({"funded_balance": r["fund_bal"],
+                                              "funding_cost": np.add(r["fund_cost0"], np.multiply(r["fund_bal"], sp / 120_000.0)),
+                                              "nii": np.subtract(r["income"], np.add(r["fund_cost0"], np.multiply(r["fund_bal"], sp / 120_000.0)))}
+                                             if "fund_bal" in r else {})}))
     save(pd.concat(rows), "outcome_monthly.csv")
     N = len(df)
     for name, d in details.items():

@@ -13,12 +13,16 @@ Attribution of each scenario's income change against the base (exact: the parts 
 
 Overlays (applied to every scenario): a mortgage spread (30Y mortgage rate only, phased in) and a multiplier on every
 prepayment speed. Each combination is a separate run of all scenarios; the dashboard swaps the grid to it.
+
+Funding (mbs_lite/nii.py): every run also carries the funded balance and the funding cost at zero spread, so funding
+cost and NII follow at any spread without rerunning (the dashboard applies the spread input).
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
+from . import nii as niim
 from .engine import cpr_from, project
 from .prepay import SCurvePrepay
 from .rates import SERIES
@@ -40,7 +44,7 @@ def okey(spread_bp: float, mult: float) -> str:
 
 
 def run(df, rates, prepay: SCurvePrepay, inc: dict, H: int, cfg: dict, codes: np.ndarray, labels: list,
-        mc_income: np.ndarray, log=print) -> dict:
+        mc_income: np.ndarray, log=print, fs: dict | None = None) -> dict:
     """All rate-specific results. ``cfg`` = the model.yaml ``scenarios`` block; ``mc_income`` = (P, H) official
     Monte Carlo income, used to place each scenario in the simulated distribution."""
     cfg = cfg or {}
@@ -50,6 +54,9 @@ def run(df, rates, prepay: SCurvePrepay, inc: dict, H: int, cfg: dict, codes: np
     b = ids.index("BASE")
     log(f"Projecting {S} rate-specific scenarios ...")
     proj = project(df, cube, rates, prepay, inc, H, groups=codes)
+    fon = bool(fs and fs.get("enabled"))
+    if fon:
+        niim.attach(proj, cube, rates, fs)
     a = proj.agg
     imtg, irr = rates.col("MTG_30Y"), rates.col(inc.get("reinvest_rate_series", "SOFR_1M"))
     spread = float(inc.get("reinvest_spread_bp", 0.0)) / 100.0
@@ -84,11 +91,18 @@ def run(df, rates, prepay: SCurvePrepay, inc: dict, H: int, cfg: dict, codes: np
             continue
         stacked = np.concatenate([rates.with_mortgage_spread(cube, sp, ramp) for sp in sps], axis=0)
         pr = SCurvePrepay(prepay.p, prepay.multiplier * m)
-        oa = project(df, stacked, rates, pr, inc, H).agg
+        op = project(df, stacked, rates, pr, inc, H)
+        if fon:
+            niim.attach(op, stacked, rates, fs)
+        oa = op.agg
         inc_y = _annual(oa["income"], H)
         cpr_y = cpr_from(_annual(oa["prepaid"], H), _annual(oa["prepay_base"], H))
+        fc_y = _annual(oa["fund_cost0"], H) if fon else None
+        fb_y = _annual(oa["fund_bal"], H) / 12.0 if fon else None
         for k, sp in enumerate(sps):
-            grid[okey(sp, m)] = {sid: {"income": inc_y[k * S + i].tolist(), "cpr": cpr_y[k * S + i].tolist()}
+            grid[okey(sp, m)] = {sid: {"income": inc_y[k * S + i].tolist(), "cpr": cpr_y[k * S + i].tolist(),
+                                       **({"fund_cost0": np.round(fc_y[k * S + i], 0).tolist(),
+                                           "fund_bal_years": np.round(fb_y[k * S + i], 0).tolist()} if fon else {})}
                                  for i, sid in enumerate(ids)}
 
     # where each scenario falls in the Monte Carlo distribution of the same horizon
@@ -133,7 +147,10 @@ def run(df, rates, prepay: SCurvePrepay, inc: dict, H: int, cfg: dict, codes: np
                          "end_upb": r0(end_y[i]), "cpr": r2(cpr_y[i])} for i, sid in enumerate(ids)},
         "monthly": {sid: {"interest": r0(a["interest"][i]), "reinv": r0(a["reinv_income"][i]), "end_upb": r0(a["end_upb"][i]),
                           "reinv_bal": r0(a["reinv_end"][i]), "prepaid": r0(a["prepaid"][i]), "sched": r0(a["sched"][i]),
-                          "cpr": r2(cpr_m[i]), "reinv_rate": r2(reinv_rate[i])} for i, sid in enumerate(ids)},
+                          "cpr": r2(cpr_m[i]), "reinv_rate": r2(reinv_rate[i]),
+                          **({"fund_bal": r0(a["fund_bal"][i]), "fund_cost0": r0(a["fund_cost0"][i]),
+                              "fund_rate": r2(cube[i, :H, rates.col(fs["index"])])} if fon else {})} for i, sid in enumerate(ids)},
+        "asset_funding": fs if fon else None,
         "attribution": {sid: {k: r0(v) for k, v in p.items()} for sid, p in att.items()},
         "attribution_parts": [list(p) for p in PARTS],
         "overlays": {"spread_bp": spreads, "prepay_mult": mults, "spread_ramp_months": ramp, "grid": grid},
@@ -154,6 +171,10 @@ def frames(res: dict, rates) -> dict:
     cube, H, Y = res["_cube"], res["months"], res["years"]
     base = res["annual"][res["base_id"]]
     out = {}
+    fs = res.get("asset_funding")
+    sp = fs["spread_bp"] if fs else 0.0
+    fcost = lambda m: np.add(m["fund_cost0"], np.multiply(m["fund_bal"], sp / 120_000.0))   # noqa: E731
+    fy = {sid: niim.annual(fcost(m), H) for sid, m in res["monthly"].items()} if fs else {}
     out["scenario_rates.csv"] = pd.concat([pd.DataFrame({"scenario_id": sid, "scenario": cat[sid]["name"], "month": np.arange(H + 1),
                                                          "date": res["dates"][:H + 1], **{s: cube[i, :, rates.col(s)] for s in SERIES}})
                                            for i, sid in enumerate(ids)])
@@ -169,19 +190,27 @@ def frames(res: dict, rates) -> dict:
                          "end_upb": an["end_upb"][y], "cpr": an["cpr"][y], "income_change_vs_base": an["income"][y] - base["income"][y],
                          "cumulative_income": cum[y], "cumulative_change_vs_base": cum[y] - bcum[y],
                          "mc_percentile_cumulative": res["mc_pct"][sid]["cumulative"][y],
-                         "mc_percentile_annual": res["mc_pct"][sid]["annual"][y]})
+                         "mc_percentile_annual": res["mc_pct"][sid]["annual"][y],
+                         **({"funding_spread_bp": sp, "funding_cost": fy[sid][y], "nii": an["income"][y] - fy[sid][y],
+                             "nii_change_vs_base": (an["income"][y] - fy[sid][y]) - (base["income"][y] - fy[res["base_id"]][y])}
+                            if fs else {})})
     out["scenario_income.csv"] = pd.DataFrame(rows)
     out["scenario_monthly.csv"] = pd.concat([pd.DataFrame({"scenario_id": sid, "month": np.arange(1, H + 1), "date": res["dates"][1:H + 1],
                                                            "interest_income": m["interest"], "reinvest_income": m["reinv"],
                                                            "total_income": np.add(m["interest"], m["reinv"]), "prepaid_upb": m["prepaid"],
                                                            "scheduled_principal": m["sched"], "end_upb": m["end_upb"],
-                                                           "reinvest_balance_end": m["reinv_bal"], "cpr": m["cpr"], "reinvest_rate": m["reinv_rate"]})
+                                                           "reinvest_balance_end": m["reinv_bal"], "cpr": m["cpr"], "reinvest_rate": m["reinv_rate"],
+                                                           **({"funded_balance": m["fund_bal"], "funding_rate_index": m["fund_rate"],
+                                                               "funding_cost": fcost(m), "nii": np.add(m["interest"], m["reinv"]) - fcost(m)} if fs else {})})
                                              for sid, m in res["monthly"].items()])
     out["scenario_attribution.csv"] = pd.DataFrame([{"scenario_id": sid, "scenario": cat[sid]["name"], "year": y + 1,
                                                      **{k: p[k][y] for k, _ in PARTS}, "total": sum(p[k][y] for k, _ in PARTS)}
                                                     for sid, p in res["attribution"].items() for y in range(Y)])
     out["scenario_overlays.csv"] = pd.DataFrame([{"spread_bp": int(k.split("|")[0]), "prepay_multiplier": float(k.split("|")[1]),
-                                                  "scenario_id": sid, "year": y + 1, "income": v["income"][y], "cpr": v["cpr"][y]}
+                                                  "scenario_id": sid, "year": y + 1, "income": v["income"][y], "cpr": v["cpr"][y],
+                                                  **({"funding_spread_bp": sp, "funding_cost": v["fund_cost0"][y] + v["fund_bal_years"][y] * sp / 1e4,
+                                                      "nii": v["income"][y] - v["fund_cost0"][y] - v["fund_bal_years"][y] * sp / 1e4}
+                                                     if fs else {})}
                                                  for k, g in res["overlays"]["grid"].items() for sid, v in g.items() for y in range(Y)])
     return out
 

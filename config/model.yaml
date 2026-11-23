@@ -25,6 +25,20 @@ income:
   reinvest_spread_bp: 0         # added to the designated rate
   reinvest_scheduled_principal: false   # false = only prepaid UPB is reinvested; scheduled principal leaves the book
 
+asset_funding:
+  # Net interest income (mbs_lite/nii.py): the MBS portfolio is funded at an index + a spread, reset monthly.
+  # Funded balance = MBS balance held + reinvested principal (start of month); principal that leaves the book repays it.
+  #   funding cost(t) = funded(t) x (index at the start of month t + spread) / 1200      NII = income - funding cost
+  # The spread is an INPUT on the dashboard (any value in input_range_bp, recomputed instantly in the browser);
+  # spread_bp is the value the dashboard opens with and the one used in outputs/ (ear_by_horizon_nii.csv ...).
+  enabled: true
+  index: SOFR_1M                # any column of the rate files; SOFR_1M = the same index as reinvestment
+  spread_bp: 10                 # default: the floating new-issue spread in funding.new_issues (SOFR + 10 bp)
+  input_range_bp: [-50, 300]    # limits of the dashboard input
+  source: >-
+    Matched funding: every dollar of MBS and reinvested cash is funded at 1M SOFR + the spread, on par (UPB), reset
+    monthly. A simplification of the debt book in the Liabilities view, which stays separate.
+
 prepay:
   params_file: prepay_params.yaml
   multiplier: 1.0               # scales every projected speed (stress lever: 0.75, 1.25 ...)

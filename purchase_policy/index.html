@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Purchase Policy</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/policy_ui.css"></head><body>
+<div class="hdr" id="top"><div class="hl"><h1>MBS Income Projection</h1><div class="sub" title="Purchase policy · standalone copy of the app&#x27;s UI · sample run app-20261120T124350Z">Purchase policy · standalone copy of the app&#x27;s UI · sample run app-20261120T124350Z</div></div>
+<nav class="nav"><a href="#ppCard" class="on">Purchase policy</a></nav>
+<div class="hr"><span id="viewToggle"></span></div></div>
+<div class="subnav" id="subnav"><div class="in">
+ <div class="links"><a href="#top">Overview</a><a href="#ppCard">Purchase policy</a><a href="#ppBalCard">Balance vs target</a><a href="#ppCheckCard">Policy checks</a><a href="#detail">Detail</a><a href="#ppIncCard">Income with purchases</a><a href="#ppBuyCard">Gross purchases</a></div>
+ <div class="follow"><label class="lbl" for="followSel">Following</label><select id="followSel" onchange="setFocus(this.value)"></select><button type="button" id="followClear" class="dl off" onclick="setFocus(null)" aria-label="Stop following" title="Stop following">×</button></div>
+</div></div>
+<div class="wrap">
+<div class="runline" role="note" aria-label="Run and purchase policy behind this page"><span><b>Run</b> app-20261120T124350Z</span><span><b>As of</b> 2026-09-30</span><span><b>Purchase policy</b> Target balance: $150.0bn by 2026-12-31, linear pacing · 30Y 85%, 20Y 5%, 15Y 10% · calibrated production stack</span><span><b>Policy file</b> <code>output_nii/app/policies/policy-20261120T124349Z.yaml</code></span><span class="rl-pick" id="rlPick" hidden><span class="rl-tag" id="rlTag"></span><label for="rlSaved">Saved runs</label><select id="rlSaved"></select></span></div>
+<div class="demo" role="note"><b>Standalone copy.</b> This is the purchase-policy part of the MBS income app, with the app's styles and code.
+ The inputs are editable and checked as the app's server checks them. <b>Run</b> shows the request the app's server would receive; there is no engine here.
+ The result cards show a saved run of 24 rate scenarios (Target balance: $150.0bn by 2026-12-31, linear pacing · 30Y 85%, 20Y 5%, 15Y 10% · calibrated production stack); they do not change when you edit the inputs. See README.md for how to connect a backend.</div>
+<div class="card pp" id="ppCard">
+ <div class="pp-head">
+  <div><h2>Balance sheet — purchase policy<i class="i" tabindex="0" data-tip="Purchase policy (target balance and pacing): Exogenous inputs that say how big the securities book should be and what it buys. Under each rate scenario the engine re-solves purchases so the book lands on the target after that scenario&#x27;s runoff. Current setting: Policy · Target balance: $150.0bn by 2026-12-31, linear pacing · 30Y 85%, 20Y 5%, 15Y 10% · calibrated production stack">i</i></h2><div class="pp-sum" id="ppSummary"></div></div>
+  <div class="pp-headr"><span class="pst" id="ppStatus" aria-live="polite"></span>
+   <button type="button" class="btn" id="ppEdit" onclick="ppToggle()" aria-expanded="false" aria-controls="ppBody">Show inputs</button></div>
+ </div>
+ <div class="ronote" id="ppRo" hidden></div>
+ <div id="ppBody" hidden>
+ <div class="saved" id="ppSavedBox" hidden>
+  <label class="lbl" for="ppSaved">Start from a saved run</label>
+  <div class="savedrow"><select id="ppSaved" aria-describedby="ppSavedHint"></select>
+   <button type="button" class="btn" id="ppLoad" onclick="ppLoadSaved()">Load inputs</button>
+   <a class="btn" id="ppView" target="_blank" rel="noopener">View results</a></div>
+  <div class="hint" id="ppSavedHint"></div>
+ </div>
+ <div class="pol">
+  <div class="sect">
+   <h3>How much to hold</h3>
+   <div class="fld"><span class="lbl">Purchase mode</span><div class="seg" id="ppMode" role="radiogroup" aria-label="Purchase mode"></div><div class="hint" id="ppModeHint"></div></div>
+   <div class="fld" id="ppTargetBox"><span class="lbl">Target securities balance (UPB)</span>
+    <table class="ed"><thead><tr><th>Month-end</th><th style="text-align:left">$bn</th><th></th></tr></thead><tbody id="ppTargets"></tbody></table>
+    <button type="button" class="addr ppedit" onclick="ppAdd('targets')">+ Add target date</button>
+    <div class="hint" id="ppTargetHint"></div><div class="err" id="ppE-targets"></div></div>
+   <div class="fld" id="ppSchedBox" hidden><span class="lbl">Purchase schedule</span>
+    <table class="ed"><thead><tr><th>Month-end</th><th style="text-align:left">$bn</th><th></th></tr></thead><tbody id="ppSched"></tbody></table>
+    <button type="button" class="addr ppedit" onclick="ppAdd('sched')">+ Add month</button>
+    <div class="fld"><span class="lbl">Amounts are</span><div class="seg" id="ppUnit"></div></div><div class="err" id="ppE-sched"></div></div>
+   <div class="fld" id="ppPacingBox"><span class="lbl">Pacing to each target date</span><div class="seg" id="ppPacing"></div>
+    <div class="fld" id="ppCustomBox" hidden><input type="text" id="ppCustom" aria-label="Custom monthly weights"><div class="hint">Monthly weights, first month first. Repeated or trimmed to fit each segment, then scaled to 100%.</div></div>
+    <div class="err" id="ppE-custom"></div></div>
+  </div>
+  <div class="sect">
+   <h3>What to buy</h3>
+   <div class="fld"><span class="lbl">Product mix</span><div id="ppMix" style="display:flex;flex-direction:column;gap:6px"></div><div class="mixsum"><span>Total</span><span id="ppMixTot"></span></div><div class="err" id="ppE-mix"></div></div>
+   <div class="fld"><label class="lbl" for="ppRule">Coupon rule</label>
+    <select id="ppRule"><option value="production">Production coupon (nearest par)</option><option value="stack">Stack around production</option><option value="calibrated_stack">Calibrated production stack</option></select>
+    <div class="hint" id="ppRuleHint"></div>
+    <div id="ppStackBox" hidden><table class="ed"><thead><tr><th>Offset</th><th style="text-align:left">Weight %</th><th></th></tr></thead><tbody id="ppStack"></tbody></table>
+     <button type="button" class="addr ppedit" onclick="ppAdd('stack')">+ Add coupon</button></div><div class="err" id="ppE-stack"></div></div>
+   <div class="fld"><span class="lbl">Purchase price</span><div class="seg" id="ppPx"></div>
+    <div id="ppGridBox" hidden class="fld"><input type="text" id="ppGrid" placeholder="data/nii/policy/tba_grid.csv" aria-label="TBA price grid CSV path"><div class="hint">CSV on this machine, relative to the project folder. Columns: scenario_id (or *), month or date, product, coupon, price. Lots not in the grid use the model price.</div></div>
+    <div class="err" id="ppE-grid"></div></div>
+  </div>
+  <div class="sect def">
+   <h3>Not run yet</h3>
+   <div class="hint">Placeholders. The policy file has a slot for each, but nothing is set and nothing is checked. Purchases never depend on them.</div>
+   <div class="defitem"><b>Securities cap and IO notional</b><span class="natag">not set</span><span class="v">Cap path, with part of the IO notional counted toward it (10% in the spec).</span></div>
+   <div class="defitem"><b>Management buffer</b><span class="natag">not set</span><span class="v">Cushion kept below the cap, in $bn or % of cap.</span></div>
+   <div class="defitem"><b>Composition limits</b><span class="natag">not set</span><span class="v">FHFA guidance on what the book may hold.</span></div>
+   <div class="defitem"><b>Supply check</b><span class="natag">not set</span><span class="v">Monthly purchases as a share of agency MBS issuance.</span></div>
+   <div class="defitem"><b>Discretionary sales</b><span class="natag">not run</span><span class="v">$0 every month. Needs sale pricing and a gain/loss line.</span></div>
+   <div class="defitem"><b>Funding cost</b><span class="natag ph">SOFR placeholder</span><span class="v">Purchases above cash on hand are charged at SOFR flat, shown below NII.</span></div>
+   <div class="defitem"><b>Market-risk capital (ERCF)</b><span class="natag">not run</span><span class="v">Reported against a threshold only; never changes volume.</span></div>
+   <div class="defitem"><b>Opportunistic pacing</b><span class="natag">not run</span><span class="v">Off. Needs an MBS OAS series the rate scenarios do not have.</span></div>
+  </div>
+ </div>
+ <div class="err" id="ppE-policy" style="margin-top:8px"></div>
+ <div class="runbar ppedit">
+  <div class="opts"><select id="ppScen" aria-label="Scenarios to run"><option value="deterministic">All deterministic scenarios</option><option value="three">Base, +200 bp, −200 bp</option><option value="base">Base only</option></select>
+   <label class="chk"><input type="checkbox" id="ppAttr"> Attribution</label><label class="chk"><input type="checkbox" id="ppPace"> Pacing sensitivity</label>
+   <label class="chk" title="300 rate paths over 36 months: 12-month earnings at risk and the 3-year income distribution, in both income views. Slow: adds about 15 to 20 minutes on an 8-core machine."><input type="checkbox" id="ppMc"> Monte Carlo (earnings at risk)</label></div>
+  <button type="button" class="btn" id="ppCheck" onclick="ppValidate()">Check inputs</button>
+  <button type="button" class="btn pri" id="ppRun" onclick="ppRun()">Run</button>
+ </div>
+ </div>
+</div>
+
+<div class="card" id="ppDemoReq" hidden><h2>Request the Run button sends</h2><div class="sub">POST api/run · the app's server validates it, re-runs the engine for the chosen scenarios and reloads the page</div>
+ <pre id="ppDemoJson"></pre><div style="margin-top:10px"><button type="button" class="dl" onclick="ppDemoCopy()">Copy</button> <button type="button" class="dl" onclick="document.getElementById('ppDemoReq').hidden = true">Close</button></div></div>
+<div class="row">
+ <div class="card stackc pp" id="ppBalCard"><div><h2>Securities balance vs target<i class="i" tabindex="0" data-tip="Month-end securities balance in each scenario against the policy&#x27;s target path. In target mode every scenario lands on each target date; faster runoff means more buying to get there.">i</i></h2><div class="sub" id="ppBalSub"></div></div>
+  <div class="ptiles" id="ppTiles"></div>
+  <div id="ppBalChart"></div><div class="plegend" id="ppBalLegend"></div></div>
+ <div class="card stackc pp" id="ppCheckCard"><div><h2>Policy checks<i class="i" tabindex="0" data-tip="Did each scenario do what the policy asked: balances on target dates, targets that would need sales, and the largest monthly purchase. Limits are placeholders and are not checked.">i</i></h2><div class="sub" id="ppCheckSub">Did each scenario do what the policy asked? Limits are placeholders and not checked yet.</div></div>
+  <div style="overflow-x:auto"><table class="g"><thead><tr><th>Check</th><th>Scenarios</th><th>Worst</th><th>Value</th><th>Status</th></tr></thead><tbody id="ppChecks"></tbody></table></div>
+  <div class="note">OK as asked · WATCH needs attention · FAIL the policy could not be met · info: reported with no limit. Reported only, never enforced.</div></div>
+</div>
+<div class="divider" id="detail">Scenario detail</div>
+<div class="row">
+ <div class="card det pp" id="ppIncCard"><h2 class="rt"><span id="ppIncTitle">Income with purchases</span><i class="i" tabindex="0" data-tip="Year-1 income with purchases. Asset income is the headline; purchases made ahead of the cash received are charged at SOFR flat, shown separately below it.">i</i></h2><div class="sub" id="ppIncSub"></div>
+  <div class="seg" id="ppIncSeg" style="margin-bottom:10px"></div>
+  <table class="g" data-units="$m"><thead><tr><th>$m</th><th id="ppIncB">Base</th><th id="ppIncS">Scenario</th><th>Δ</th></tr></thead><tbody id="ppInc"></tbody></table>
+  <div class="note">NII stays asset income, as before. Purchases made ahead of the cash received are charged at SOFR flat below it, so real agency-debt funding can replace that line later without changing the headline.</div></div>
+ <div class="card det pp" id="ppBuyCard"><h2 class="rt"><span id="ppBuyTitle">Gross purchases by month</span><i class="i" tabindex="0" data-tip="Gross purchases each month by scenario, and the coupons bought.">i</i></h2><div class="sub" id="ppBuySub"></div>
+  <div id="ppBuyChart"></div><div class="plegend" id="ppBuyLegend"></div>
+  <div class="ptiles" id="ppBuyTiles" style="margin-top:10px"></div></div>
+</div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="js/sample_bundle.js"></script>
+<script src="js/host.js"></script>
+<script src="js/policy_ui.js"></script>
+<script src="js/host_after.js"></script>
+</body></html>

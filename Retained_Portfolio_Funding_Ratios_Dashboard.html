@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retained Portfolio Funding Ratios – Daily Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root{--font-anthropic-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-anthropic-serif:Georgia,"Times New Roman",serif;
+--cds-font-size-caption:12px;--cds-font-size-body:15px;--cds-font-size-heading:16px;--cds-font-size-title:28px;--cds-font-weight-medium:600;
+--cds-gap-xs:4px;--cds-gap-sm:8px;--cds-gap-md:16px;--cds-gap-lg:20px;--cds-gap-xl:28px;--cds-pad-lg:18px;--cds-radius:10px;
+--color-fg:#1f1e1c;--color-fg-muted:#6b6a65;--color-bg:#faf9f6;--color-panel:#ffffff;--color-border-line:#e4e2dc;
+--color-ok:#1f7a4d;--color-warn:#b26b00;--color-bad:#c0392b;--cds-chart-status-critical:#c0392b;--cds-chart-grid:#eeece6;--cds-chart-axis:#cfccc4;
+--cds-text-secondary:#6b6a65;--cds-surface-popover:#ffffff;--cds-border:#dcd9d1;--cds-shadow-popover:0 4px 14px rgba(0,0,0,.12);
+--s0:#2f6db5;--s1:#c98a2b;--s2:#3c9a6b;--s3:#8a5fbf}
+@media (prefers-color-scheme:dark){:root{--color-fg:#ecebe7;--color-fg-muted:#a3a19a;--color-bg:#1b1a19;--color-panel:#252422;--color-border-line:#3a3936;
+--cds-chart-grid:#33322f;--cds-chart-axis:#55534e;--cds-text-secondary:#a3a19a;--cds-surface-popover:#2c2b29;--cds-border:#44423e;--color-ok:#4cbf86;--color-warn:#e0a040;--color-bad:#ec6a5c;--cds-chart-status-critical:#ec6a5c;
+--s0:#6ea8ea;--s1:#e0aa55;--s2:#5ec594;--s3:#b28be0}}
+body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(--font-anthropic-sans)}
+#dash-root{max-width:1280px;margin:0 auto;padding:24px}
+.dash-select{font:inherit;font-size:13px;color:var(--color-fg);background-color:var(--color-panel);border:1px solid var(--color-border-line);border-radius:8px;padding:6px 10px}
+.dash-skeleton{color:transparent!important;background:var(--color-border-line);border-radius:4px}
+@media print{#dash-root{max-width:none;padding:0}.lq-card{break-inside:avoid}}
+
+.lq { display:flex; flex-direction:column; gap:var(--cds-gap-xl); font-family:var(--font-anthropic-sans); color:var(--color-fg); }
+.lq-head h1 { font-family:var(--font-anthropic-serif); font-weight:400; font-size:var(--cds-font-size-title); margin:0 0 var(--cds-gap-xs); }
+.lq-sub { color:var(--color-fg-muted); font-size:var(--cds-font-size-caption); margin:0 0 var(--cds-gap-sm); }
+.lq-take { margin:0; font-size:var(--cds-font-size-body); max-width:62rem; line-height:1.5; }
+.lq-take b { font-variant-numeric:tabular-nums; }
+.lq-grid4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:var(--cds-gap-md); }
+.lq-grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:var(--cds-gap-md); }
+.lq-card { background:var(--color-panel); border:1px solid var(--color-border-line); border-radius:var(--cds-radius); padding:var(--cds-pad-lg); min-width:0; }
+.lq-card h2 { font-size:var(--cds-font-size-heading); font-weight:var(--cds-font-weight-medium); margin:0 0 var(--cds-gap-xs); }
+.lq-card .lq-note { color:var(--color-fg-muted); font-size:var(--cds-font-size-caption); margin:0 0 var(--cds-gap-sm); }
+.lq-tile-top { display:flex; justify-content:space-between; align-items:flex-start; gap:var(--cds-gap-sm); }
+.lq-tile-label { font-size:var(--cds-font-size-caption); color:var(--color-fg-muted); margin:0; }
+.lq-big { font-family:var(--font-anthropic-serif); font-weight:400; font-size:var(--cds-font-size-title); font-variant-numeric:tabular-nums; margin:var(--cds-gap-xs) 0; display:block; }
+.lq-badge { font-size:var(--cds-font-size-caption); font-weight:var(--cds-font-weight-medium); padding:2px 8px; border-radius:999px; border:1px solid currentColor; white-space:nowrap; }
+.lq-pass { color:var(--color-ok); } .lq-watch { color:var(--color-warn); } .lq-breach { color:var(--color-bad); }
+.lq-good { color:var(--color-ok); } .lq-bad { color:var(--color-bad); }
+.lq-meta { font-size:var(--cds-font-size-caption); color:var(--color-fg-muted); margin:var(--cds-gap-xs) 0 0; line-height:1.5; }
+.lq-meta span { color:var(--color-fg); font-variant-numeric:tabular-nums; }
+.lq-meta span.lq-good { color:var(--color-ok); } .lq-meta span.lq-bad { color:var(--color-bad); }
+.lq-chart { position:relative; min-height:250px; width:100%; }
+.lq-chart svg { display:block; width:100%; }
+.lq-chart .tick text { fill:var(--cds-text-secondary); font-size:var(--cds-font-size-caption); }
+.lq-chart .domain, .lq-chart .tick line { stroke:var(--cds-chart-axis); }
+.lq-chart .grid line { stroke:var(--cds-chart-grid); }
+.lq-chart .grid .domain { display:none; }
+.lq-tip { position:absolute; pointer-events:none; background:var(--cds-surface-popover); border:1px solid var(--cds-border); box-shadow:var(--cds-shadow-popover); border-radius:var(--cds-radius); padding:6px 8px; font-size:var(--cds-font-size-caption); line-height:1.45; white-space:nowrap; font-variant-numeric:tabular-nums; z-index:2; }
+.lq-tip .k { color:var(--cds-text-secondary); }
+.lq-legend { display:flex; flex-wrap:wrap; gap:var(--cds-gap-sm) var(--cds-gap-md); font-size:var(--cds-font-size-caption); color:var(--color-fg-muted); margin:0 0 var(--cds-gap-sm); padding:0; list-style:none; }
+.lq-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+.lq-legend i.line { height:2px; vertical-align:3px; width:14px; }
+.lq-legend i.dash { height:0; border-top:2px dashed; width:14px; vertical-align:3px; background:none; }
+.lq-row { display:flex; justify-content:space-between; align-items:center; gap:var(--cds-gap-sm); flex-wrap:wrap; margin-bottom:var(--cds-gap-xs); }
+.lq-tablewrap { overflow-x:auto; }
+.lq-table { width:100%; border-collapse:collapse; font-size:var(--cds-font-size-caption); font-variant-numeric:tabular-nums; }
+.lq-table th { text-align:left; font-weight:var(--cds-font-weight-medium); color:var(--color-fg-muted); border-bottom:1px solid var(--color-border-line); padding:6px 8px 6px 0; }
+.lq-table td { padding:6px 8px 6px 0; border-bottom:1px solid var(--color-border-line); }
+.lq-table .n { text-align:right; }
+.lq-table tfoot td { font-weight:var(--cds-font-weight-medium); border-bottom:none; }
+.lq-foot details { font-size:var(--cds-font-size-caption); color:var(--color-fg-muted); }
+.lq-foot summary { cursor:pointer; color:var(--color-fg); }
+.lq-foot li { margin-bottom:4px; }
+</style>
+</head>
+<body>
+<div id="dash-root">
+<script>window.LQ_DATA = {"ratio_history": [{"date": "2026-09-15", "stable_funding_bn": "148.65", "less_liquid_bn": "98.27", "debt_sd_dollars": "470.05", "asset_sd_dollars": "747.43", "stable_ratio_pct": "151.3", "sd_ratio_pct": "62.9"}, {"date": "2026-09-16", "stable_funding_bn": "149.83", "less_liquid_bn": "98.61", "debt_sd_dollars": "468.12", "asset_sd_dollars": "749.32", "stable_ratio_pct": "151.9", "sd_ratio_pct": "62.5"}, {"date": "2026-09-17", "stable_funding_bn": "150.88", "less_liquid_bn": "98.51", "debt_sd_dollars": "467.43", "asset_sd_dollars": "745.49", "stable_ratio_pct": "153.2", "sd_ratio_pct": "62.7"}, {"date": "2026-09-18", "stable_funding_bn": "150.37", "less_liquid_bn": "98.57", "debt_sd_dollars": "466.56", "asset_sd_dollars": "748.3", "stable_ratio_pct": "152.6", "sd_ratio_pct": "62.3"}, {"date": "2026-09-21", "stable_funding_bn": "150.05", "less_liquid_bn": "98.75", "debt_sd_dollars": "466.88", "asset_sd_dollars": "746.16", "stable_ratio_pct": "151.9", "sd_ratio_pct": "62.6"}, {"date": "2026-09-22", "stable_funding_bn": "149.53", "less_liquid_bn": "98.5", "debt_sd_dollars": "469.19", "asset_sd_dollars": "744.11", "stable_ratio_pct": "151.8", "sd_ratio_pct": "63.1"}, {"date": "2026-09-23", "stable_funding_bn": "149.99", "less_liquid_bn": "98.77", "debt_sd_dollars": "469.14", "asset_sd_dollars": "743.67", "stable_ratio_pct": "151.9", "sd_ratio_pct": "63.1"}, {"date": "2026-09-24", "stable_funding_bn": "149.89", "less_liquid_bn": "98.79", "debt_sd_dollars": "471.06", "asset_sd_dollars": "742.13", "stable_ratio_pct": "151.7", "sd_ratio_pct": "63.5"}, {"date": "2026-09-25", "stable_funding_bn": "150.51", "less_liquid_bn": "99.03", "debt_sd_dollars": "470.03", "asset_sd_dollars": "743.15", "stable_ratio_pct": "152.0", "sd_ratio_pct": "63.2"}, {"date": "2026-09-28", "stable_funding_bn": "148.8", "less_liquid_bn": "98.9", "debt_sd_dollars": "470.66", "asset_sd_dollars": "741.58", "stable_ratio_pct": "150.5", "sd_ratio_pct": "63.5"}, {"date": "2026-09-29", "stable_funding_bn": "150.16", "less_liquid_bn": "99.34", "debt_sd_dollars": "465.85", "asset_sd_dollars": "738.52", "stable_ratio_pct": "151.2", "sd_ratio_pct": "63.1"}, {"date": "2026-09-30", "stable_funding_bn": "150.02", "less_liquid_bn": "99.62", "debt_sd_dollars": "462.56", "asset_sd_dollars": "736.13", "stable_ratio_pct": "150.6", "sd_ratio_pct": "62.8"}, {"date": "2026-10-01", "stable_funding_bn": "150.58", "less_liquid_bn": "99.61", "debt_sd_dollars": "464.21", "asset_sd_dollars": "740.22", "stable_ratio_pct": "151.2", "sd_ratio_pct": "62.7"}, {"date": "2026-10-02", "stable_funding_bn": "150.41", "less_liquid_bn": "99.89", "debt_sd_dollars": "462.81", "asset_sd_dollars": "740.5", "stable_ratio_pct": "150.6", "sd_ratio_pct": "62.5"}, {"date": "2026-10-05", "stable_funding_bn": "150.02", "less_liquid_bn": "100.4", "debt_sd_dollars": "463.99", "asset_sd_dollars": "737.15", "stable_ratio_pct": "149.4", "sd_ratio_pct": "62.9"}, {"date": "2026-10-06", "stable_funding_bn": "150.39", "less_liquid_bn": "101.08", "debt_sd_dollars": "465.08", "asset_sd_dollars": "737.32", "stable_ratio_pct": "148.8", "sd_ratio_pct": "63.1"}, {"date": "2026-10-07", "stable_funding_bn": "151.08", "less_liquid_bn": "100.59", "debt_sd_dollars": "467.89", "asset_sd_dollars": "732.81", "stable_ratio_pct": "150.2", "sd_ratio_pct": "63.8"}, {"date": "2026-10-08", "stable_funding_bn": "150.85", "less_liquid_bn": "100.96", "debt_sd_dollars": "469.58", "asset_sd_dollars": "738.33", "stable_ratio_pct": "149.4", "sd_ratio_pct": "63.6"}, {"date": "2026-10-09", "stable_funding_bn": "150.66", "less_liquid_bn": "101.18", "debt_sd_dollars": "471.72", "asset_sd_dollars": "733.9", "stable_ratio_pct": "148.9", "sd_ratio_pct": "64.3"}, {"date": "2026-10-12", "stable_funding_bn": "151.23", "less_liquid_bn": "101.21", "debt_sd_dollars": "471.37", "asset_sd_dollars": "735.49", "stable_ratio_pct": "149.4", "sd_ratio_pct": "64.1"}, {"date": "2026-10-13", "stable_funding_bn": "150.39", "less_liquid_bn": "100.92", "debt_sd_dollars": "469.73", "asset_sd_dollars": "737.27", "stable_ratio_pct": "149.0", "sd_ratio_pct": "63.7"}, {"date": "2026-10-14", "stable_funding_bn": "148.98", "less_liquid_bn": "101.42", "debt_sd_dollars": "468.02", "asset_sd_dollars": "733.07", "stable_ratio_pct": "146.9", "sd_ratio_pct": "63.8"}, {"date": "2026-10-15", "stable_funding_bn": "149.29", "less_liquid_bn": "101.04", "debt_sd_dollars": "466.85", "asset_sd_dollars": "734.12", "stable_ratio_pct": "147.8", "sd_ratio_pct": "63.6"}, {"date": "2026-10-16", "stable_funding_bn": "148.63", "less_liquid_bn": "101.3", "debt_sd_dollars": "464.27", "asset_sd_dollars": "737.26", "stable_ratio_pct": "146.7", "sd_ratio_pct": "63.0"}, {"date": "2026-10-19", "stable_funding_bn": "146.85", "less_liquid_bn": "101.81", "debt_sd_dollars": "462.96", "asset_sd_dollars": "738.81", "stable_ratio_pct": "144.2", "sd_ratio_pct": "62.7"}, {"date": "2026-10-20", "stable_funding_bn": "146.07", "less_liquid_bn": "101.31", "debt_sd_dollars": "462.66", "asset_sd_dollars": "739.75", "stable_ratio_pct": "144.2", "sd_ratio_pct": "62.5"}, {"date": "2026-10-21", "stable_funding_bn": "145.6", "less_liquid_bn": "101.26", "debt_sd_dollars": "463.11", "asset_sd_dollars": "742.74", "stable_ratio_pct": "143.8", "sd_ratio_pct": "62.4"}, {"date": "2026-10-22", "stable_funding_bn": "144.48", "less_liquid_bn": "100.87", "debt_sd_dollars": "462.27", "asset_sd_dollars": "743.38", "stable_ratio_pct": "143.2", "sd_ratio_pct": "62.2"}, {"date": "2026-10-23", "stable_funding_bn": "143.08", "less_liquid_bn": "101.01", "debt_sd_dollars": "457.93", "asset_sd_dollars": "744.54", "stable_ratio_pct": "141.6", "sd_ratio_pct": "61.5"}, {"date": "2026-10-26", "stable_funding_bn": "143.07", "less_liquid_bn": "101.6", "debt_sd_dollars": "457.67", "asset_sd_dollars": "744.31", "stable_ratio_pct": "140.8", "sd_ratio_pct": "61.5"}, {"date": "2026-10-27", "stable_funding_bn": "143.82", "less_liquid_bn": "102.37", "debt_sd_dollars": "458.07", "asset_sd_dollars": "746.35", "stable_ratio_pct": "140.5", "sd_ratio_pct": "61.4"}, {"date": "2026-10-28", "stable_funding_bn": "143.56", "less_liquid_bn": "101.81", "debt_sd_dollars": "460.36", "asset_sd_dollars": "743.68", "stable_ratio_pct": "141.0", "sd_ratio_pct": "61.9"}, {"date": "2026-10-29", "stable_funding_bn": "142.84", "less_liquid_bn": "101.67", "debt_sd_dollars": "461.53", "asset_sd_dollars": "746.2", "stable_ratio_pct": "140.5", "sd_ratio_pct": "61.9"}, {"date": "2026-10-30", "stable_funding_bn": "143.14", "less_liquid_bn": "101.97", "debt_sd_dollars": "460.01", "asset_sd_dollars": "744.84", "stable_ratio_pct": "140.4", "sd_ratio_pct": "61.8"}, {"date": "2026-11-02", "stable_funding_bn": "143.74", "less_liquid_bn": "102.59", "debt_sd_dollars": "458.32", "asset_sd_dollars": "741.72", "stable_ratio_pct": "140.1", "sd_ratio_pct": "61.8"}, {"date": "2026-11-03", "stable_funding_bn": "143.42", "less_liquid_bn": "102.79", "debt_sd_dollars": "462.64", "asset_sd_dollars": "742.96", "stable_ratio_pct": "139.5", "sd_ratio_pct": "62.3"}, {"date": "2026-11-04", "stable_funding_bn": "143.86", "less_liquid_bn": "102.59", "debt_sd_dollars": "464.21", "asset_sd_dollars": "748.19", "stable_ratio_pct": "140.2", "sd_ratio_pct": "62.0"}, {"date": "2026-11-05", "stable_funding_bn": "144.75", "less_liquid_bn": "102.76", "debt_sd_dollars": "468.14", "asset_sd_dollars": "751.23", "stable_ratio_pct": "140.9", "sd_ratio_pct": "62.3"}, {"date": "2026-11-06", "stable_funding_bn": "144.51", "less_liquid_bn": "102.81", "debt_sd_dollars": "472.72", "asset_sd_dollars": "749.83", "stable_ratio_pct": "140.6", "sd_ratio_pct": "63.0"}, {"date": "2026-11-09", "stable_funding_bn": "143.73", "less_liquid_bn": "102.8", "debt_sd_dollars": "470.82", "asset_sd_dollars": "752.07", "stable_ratio_pct": "139.8", "sd_ratio_pct": "62.6"}, {"date": "2026-11-10", "stable_funding_bn": "143.99", "less_liquid_bn": "102.6", "debt_sd_dollars": "471.57", "asset_sd_dollars": "750.86", "stable_ratio_pct": "140.3", "sd_ratio_pct": "62.8"}, {"date": "2026-11-11", "stable_funding_bn": "144.16", "less_liquid_bn": "102.8", "debt_sd_dollars": "472.48", "asset_sd_dollars": "750.64", "stable_ratio_pct": "140.2", "sd_ratio_pct": "62.9"}, {"date": "2026-11-12", "stable_funding_bn": "145.1", "less_liquid_bn": "102.97", "debt_sd_dollars": "473.61", "asset_sd_dollars": "751.06", "stable_ratio_pct": "140.9", "sd_ratio_pct": "63.1"}, {"date": "2026-11-13", "stable_funding_bn": "143.9", "less_liquid_bn": "102.99", "debt_sd_dollars": "474.7", "asset_sd_dollars": "744.25", "stable_ratio_pct": "139.7", "sd_ratio_pct": "63.8"}, {"date": "2026-11-16", "stable_funding_bn": "143.25", "less_liquid_bn": "102.98", "debt_sd_dollars": "475.04", "asset_sd_dollars": "744.98", "stable_ratio_pct": "139.1", "sd_ratio_pct": "63.8"}, {"date": "2026-11-17", "stable_funding_bn": "142.45", "less_liquid_bn": "102.59", "debt_sd_dollars": "475.33", "asset_sd_dollars": "742.04", "stable_ratio_pct": "138.9", "sd_ratio_pct": "64.1"}, {"date": "2026-11-18", "stable_funding_bn": "140.84", "less_liquid_bn": "102.48", "debt_sd_dollars": "471.92", "asset_sd_dollars": "740.1", "stable_ratio_pct": "137.4", "sd_ratio_pct": "63.8"}, {"date": "2026-11-19", "stable_funding_bn": "140.9", "less_liquid_bn": "102.96", "debt_sd_dollars": "471.46", "asset_sd_dollars": "735.83", "stable_ratio_pct": "136.8", "sd_ratio_pct": "64.1"}, {"date": "2026-11-20", "stable_funding_bn": "141.32", "less_liquid_bn": "102.95", "debt_sd_dollars": "469.71", "asset_sd_dollars": "731.43", "stable_ratio_pct": "137.3", "sd_ratio_pct": "64.2"}, {"date": "2026-11-23", "stable_funding_bn": "140.61", "less_liquid_bn": "102.51", "debt_sd_dollars": "469.89", "asset_sd_dollars": "728.75", "stable_ratio_pct": "137.2", "sd_ratio_pct": "64.5"}, {"date": "2026-11-24", "stable_funding_bn": "141.81", "less_liquid_bn": "103.03", "debt_sd_dollars": "468.76", "asset_sd_dollars": "731.37", "stable_ratio_pct": "137.6", "sd_ratio_pct": "64.1"}, {"date": "2026-11-25", "stable_funding_bn": "142.5", "less_liquid_bn": "103.28", "debt_sd_dollars": "470.02", "asset_sd_dollars": "736.52", "stable_ratio_pct": "138.0", "sd_ratio_pct": "63.8"}, {"date": "2026-11-26", "stable_funding_bn": "143.01", "less_liquid_bn": "104.08", "debt_sd_dollars": "471.72", "asset_sd_dollars": "736.59", "stable_ratio_pct": "137.4", "sd_ratio_pct": "64.0"}, {"date": "2026-11-27", "stable_funding_bn": "143.32", "less_liquid_bn": "104.16", "debt_sd_dollars": "472.3", "asset_sd_dollars": "740.02", "stable_ratio_pct": "137.6", "sd_ratio_pct": "63.8"}, {"date": "2026-11-30", "stable_funding_bn": "144.13", "less_liquid_bn": "104.06", "debt_sd_dollars": "472.9", "asset_sd_dollars": "739.38", "stable_ratio_pct": "138.5", "sd_ratio_pct": "64.0"}, {"date": "2026-12-01", "stable_funding_bn": "142.88", "less_liquid_bn": "103.61", "debt_sd_dollars": "473.0", "asset_sd_dollars": "733.79", "stable_ratio_pct": "137.9", "sd_ratio_pct": "64.5"}, {"date": "2026-12-02", "stable_funding_bn": "143.39", "less_liquid_bn": "104.13", "debt_sd_dollars": "471.92", "asset_sd_dollars": "734.39", "stable_ratio_pct": "137.7", "sd_ratio_pct": "64.3"}, {"date": "2026-12-03", "stable_funding_bn": "143.88", "less_liquid_bn": "105.09", "debt_sd_dollars": "471.46", "asset_sd_dollars": "735.88", "stable_ratio_pct": "136.9", "sd_ratio_pct": "64.1"}, {"date": "2026-12-04", "stable_funding_bn": "143.3", "less_liquid_bn": "104.5", "debt_sd_dollars": "468.53", "asset_sd_dollars": "733.0", "stable_ratio_pct": "137.1", "sd_ratio_pct": "63.9"}, {"date": "2026-12-07", "stable_funding_bn": "142.5", "less_liquid_bn": "104.7", "debt_sd_dollars": "471.02", "asset_sd_dollars": "735.8", "stable_ratio_pct": "136.1", "sd_ratio_pct": "64.0"}], "debt_components": [{"component": "Discount notes", "term_to_call": "≤ 1 year", "counts_as_stable": "No", "amount_bn": "110.7", "spread_duration_yrs": "0.2", "sd_dollars": "22.14"}, {"component": "Bullets, ≤ 1 year remaining", "term_to_call": "≤ 1 year", "counts_as_stable": "No", "amount_bn": "27.95", "spread_duration_yrs": "0.5", "sd_dollars": "13.98"}, {"component": "Callables, first call ≤ 1 year", "term_to_call": "≤ 1 year", "counts_as_stable": "No", "amount_bn": "16.0", "spread_duration_yrs": "0.8", "sd_dollars": "12.8"}, {"component": "Floaters, ≤ 1 year remaining", "term_to_call": "≤ 1 year", "counts_as_stable": "No", "amount_bn": "5.7", "spread_duration_yrs": "0.5", "sd_dollars": "2.85"}, {"component": "Bullets, > 1 year remaining", "term_to_call": "> 1 year", "counts_as_stable": "Yes", "amount_bn": "96.0", "spread_duration_yrs": "3.3", "sd_dollars": "316.8"}, {"component": "Callables, first call > 1 year", "term_to_call": "> 1 year", "counts_as_stable": "Yes", "amount_bn": "34.5", "spread_duration_yrs": "2.1", "sd_dollars": "72.45"}, {"component": "Floaters, > 1 year remaining", "term_to_call": "> 1 year", "counts_as_stable": "Yes", "amount_bn": "12.0", "spread_duration_yrs": "2.5", "sd_dollars": "30.0"}], "asset_components": [{"component": "UMBS 30-year pools", "liquidity_class": "Liquid", "amount_bn": "44.0", "spread_duration_yrs": "4.9", "sd_dollars": "215.6"}, {"component": "UMBS 15-year pools", "liquidity_class": "Liquid", "amount_bn": "8.0", "spread_duration_yrs": "3.0", "sd_dollars": "24.0"}, {"component": "Ginnie Mae and other agency MBS", "liquidity_class": "Liquid", "amount_bn": "10.0", "spread_duration_yrs": "4.2", "sd_dollars": "42.0"}, {"component": "Re-performing and modified loans", "liquidity_class": "Less-liquid", "amount_bn": "38.0", "spread_duration_yrs": "4.6", "sd_dollars": "174.8"}, {"component": "Non-performing loans", "liquidity_class": "Less-liquid", "amount_bn": "14.5", "spread_duration_yrs": "3.2", "sd_dollars": "46.4"}, {"component": "Multifamily and other whole loans", "liquidity_class": "Less-liquid", "amount_bn": "30.2", "spread_duration_yrs": "4.0", "sd_dollars": "120.8"}, {"component": "Reverse mortgage and other securities", "liquidity_class": "Less-liquid", "amount_bn": "22.0", "spread_duration_yrs": "5.1", "sd_dollars": "112.2"}], "stable_rolldown": [{"month": "2027-01", "debt_crossing_bn": "4.2", "buyouts_bn": "0.5", "runoff_bn": "0.6", "stable_funding_bn": "138.3", "less_liquid_bn": "104.6", "stable_ratio_pct": "132.2"}, {"month": "2027-02", "debt_crossing_bn": "3.6", "buyouts_bn": "0.5", "runoff_bn": "0.6", "stable_funding_bn": "134.7", "less_liquid_bn": "104.5", "stable_ratio_pct": "128.9"}, {"month": "2027-03", "debt_crossing_bn": "3.1", "buyouts_bn": "0.45", "runoff_bn": "0.6", "stable_funding_bn": "131.6", "less_liquid_bn": "104.35", "stable_ratio_pct": "126.1"}, {"month": "2027-04", "debt_crossing_bn": "3.9", "buyouts_bn": "0.45", "runoff_bn": "0.6", "stable_funding_bn": "127.7", "less_liquid_bn": "104.2", "stable_ratio_pct": "122.6"}, {"month": "2027-05", "debt_crossing_bn": "3.3", "buyouts_bn": "0.4", "runoff_bn": "0.6", "stable_funding_bn": "124.4", "less_liquid_bn": "104.0", "stable_ratio_pct": "119.6"}, {"month": "2027-06", "debt_crossing_bn": "2.8", "buyouts_bn": "0.4", "runoff_bn": "0.6", "stable_funding_bn": "121.6", "less_liquid_bn": "103.8", "stable_ratio_pct": "117.1"}, {"month": "2027-07", "debt_crossing_bn": "3.5", "buyouts_bn": "0.4", "runoff_bn": "0.6", "stable_funding_bn": "118.1", "less_liquid_bn": "103.6", "stable_ratio_pct": "114.0"}, {"month": "2027-08", "debt_crossing_bn": "3.0", "buyouts_bn": "0.35", "runoff_bn": "0.6", "stable_funding_bn": "115.1", "less_liquid_bn": "103.35", "stable_ratio_pct": "111.4"}, {"month": "2027-09", "debt_crossing_bn": "3.4", "buyouts_bn": "0.35", "runoff_bn": "0.6", "stable_funding_bn": "111.7", "less_liquid_bn": "103.1", "stable_ratio_pct": "108.3"}, {"month": "2027-10", "debt_crossing_bn": "3.2", "buyouts_bn": "0.35", "runoff_bn": "0.6", "stable_funding_bn": "108.5", "less_liquid_bn": "102.85", "stable_ratio_pct": "105.5"}, {"month": "2027-11", "debt_crossing_bn": "2.9", "buyouts_bn": "0.3", "runoff_bn": "0.6", "stable_funding_bn": "105.6", "less_liquid_bn": "102.55", "stable_ratio_pct": "103.0"}, {"month": "2027-12", "debt_crossing_bn": "3.1", "buyouts_bn": "0.3", "runoff_bn": "0.6", "stable_funding_bn": "102.5", "less_liquid_bn": "102.25", "stable_ratio_pct": "100.2"}], "sd_rate_sensitivity": [{"shock_bp": "-100", "debt_sd_dollars": "455.02", "asset_sd_dollars": "689.8", "sd_ratio_pct": "66.0"}, {"shock_bp": "-50", "debt_sd_dollars": "463.02", "asset_sd_dollars": "712.3", "sd_ratio_pct": "65.0"}, {"shock_bp": "0", "debt_sd_dollars": "471.02", "asset_sd_dollars": "735.8", "sd_ratio_pct": "64.0"}, {"shock_bp": "50", "debt_sd_dollars": "478.52", "asset_sd_dollars": "761.8", "sd_ratio_pct": "62.8"}, {"shock_bp": "100", "debt_sd_dollars": "485.52", "asset_sd_dollars": "789.8", "sd_ratio_pct": "61.5"}], "ratio_attribution": [{"ratio": "Stable funding", "driver": "Debt crossing below 1 year remaining", "side": "Numerator", "impact_pp": "-1.7"}, {"ratio": "Stable funding", "driver": "New term debt issued", "side": "Numerator", "impact_pp": "0.96"}, {"ratio": "Stable funding", "driver": "Loan buyouts from MBS trusts", "side": "Denominator", "impact_pp": "-0.65"}, {"ratio": "Stable funding", "driver": "Less-liquid asset runoff", "side": "Denominator", "impact_pp": "0.39"}, {"ratio": "Spread duration", "driver": "New term debt issued", "side": "Numerator", "impact_pp": "0.45"}, {"ratio": "Spread duration", "driver": "Debt aging (shorter remaining term)", "side": "Numerator", "impact_pp": "-0.11"}, {"ratio": "Spread duration", "driver": "Asset spread-duration changes at today’s market", "side": "Denominator", "impact_pp": "-0.31"}, {"ratio": "Spread duration", "driver": "Asset runoff and paydowns", "side": "Denominator", "impact_pp": "0.07"}], "market_inputs": [{"indicator": "2y Treasury", "category": "Rates", "level": "3.48", "chg_1d": "-0.04", "unit": "%"}, {"indicator": "10y Treasury", "category": "Rates", "level": "4.12", "chg_1d": "-0.03", "unit": "%"}, {"indicator": "30y mortgage rate", "category": "Rates", "level": "6.18", "chg_1d": "-0.02", "unit": "%"}, {"indicator": "Current-coupon MBS spread to Treasuries", "category": "Spreads", "level": "131.0", "chg_1d": "4.0", "unit": "bp"}, {"indicator": "5y agency bullet spread to Treasuries", "category": "Spreads", "level": "22.0", "chg_1d": "2.0", "unit": "bp"}, {"indicator": "Swaption vol 1y×10y (normal)", "category": "Volatility", "level": "104.0", "chg_1d": "2.0", "unit": "bp/yr"}, {"indicator": "UMBS 30y prepayment speed, 1-month", "category": "Prepayment", "level": "6.8", "chg_1d": "0.0", "unit": "CPR"}]};</script>
+
+<script>
+/* Minimal stand-in for the dashboard runtime: serves embedded data, runs calcs and drawings.
+   To connect real data, replace window.LQ_DATA with rows fetched from your API (see the integration guide). */
+window.dash = (function () {
+  const raw = window.LQ_DATA, calcs = {}, draws = {}, cache = {};
+  function data(id) {
+    if (raw[id]) return { status: 'ok', data: raw[id] };
+    if (calcs[id]) {
+      if (!(id in cache)) cache[id] = calcs[id].fn(...calcs[id].inputs.map((i) => data(i).data));
+      return { status: 'ok', data: cache[id] };
+    }
+    return { status: 'missing', data: [] };
+  }
+  function runDraw(name) {
+    document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => { try { draws[name](el); } catch (e) { console.error(name, e); } });
+  }
+  function runAll() { Object.keys(draws).forEach(runDraw); }
+  let ready = false;
+  document.addEventListener('DOMContentLoaded', () => { ready = true; runAll(); });
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(runAll, 120); });
+  window.addEventListener('beforeprint', runAll); window.addEventListener('afterprint', runAll);
+  return {
+    data,
+    calc(id, spec) { calcs[id] = spec; },
+    draw(name, fn) { if (fn) { draws[name] = fn; if (ready) runDraw(name); } else if (draws[name]) runDraw(name); },
+    onData(fn) { fn(); },
+    colors: ['var(--s0)', 'var(--s1)', 'var(--s2)', 'var(--s3)']
+  };
+})();
+</script>
+
+
+<div class="lq">
+  <header class="lq-head" id="summary">
+    <h1>Retained portfolio funding ratios — daily dashboard</h1>
+    <p class="lq-sub">As of <span data-draw="val" data-source="latest" data-field="date" data-row="0" data-fmt="date">—</span> close · $ billions · Sample data for a fictional Enterprise · Standalone build</p>
+    <p class="lq-take"><b data-draw="val" data-source="status_counts" data-field="pass" data-row="0" data-fmt="int">—</b> of 2 retained-portfolio ratio tests pass today; <b data-draw="val" data-source="status_counts" data-field="watch" data-row="0" data-fmt="int">—</b> on early-warning watch. With no new term issuance, the stable funding ratio would fall below its 120% floor in <b data-draw="val" data-source="rolldown_sum" data-field="months_to_floor" data-row="0" data-fmt="int">—</b> months (<b data-draw="val" data-source="rolldown_sum" data-field="floor_month" data-row="0" data-fmt="month">—</b>).</p>
+  </header>
+
+  <section id="compliance" aria-label="Ratio test status">
+    <div class="lq-grid4">
+      <div class="lq-card" id="tile-stable">
+        <div class="lq-tile-top"><p class="lq-tile-label">Stable funding ÷ less-liquid assets</p><span class="lq-badge" data-draw="badge" data-where="test=stable">—</span></div>
+        <span class="lq-big" data-draw="val" data-source="tests" data-where="test=stable" data-field="value" data-fmt="pct">—</span>
+        <p class="lq-meta">1-day change <span data-draw="val" data-source="tests" data-where="test=stable" data-field="chg" data-fmt="ppchg" data-good="up">—</span> · requirement ≥ 120% · early warning &lt; 130%</p>
+        <p class="lq-meta">Long-term unsecured debt <span data-draw="val" data-source="latest" data-field="stable_funding_bn" data-row="0" data-fmt="bn">—</span> ÷ less-liquid assets <span data-draw="val" data-source="latest" data-field="less_liquid_bn" data-row="0" data-fmt="bn">—</span></p>
+      </div>
+      <div class="lq-card" id="tile-sd">
+        <div class="lq-tile-top"><p class="lq-tile-label">Spread duration: unsecured debt ÷ retained portfolio</p><span class="lq-badge" data-draw="badge" data-where="test=sd">—</span></div>
+        <span class="lq-big" data-draw="val" data-source="tests" data-where="test=sd" data-field="value" data-fmt="pct">—</span>
+        <p class="lq-meta">1-day change <span data-draw="val" data-source="tests" data-where="test=sd" data-field="chg" data-fmt="ppchg" data-good="up">—</span> · requirement ≥ 60% · early warning &lt; 65%</p>
+        <p class="lq-meta">Debt spread-duration dollars <span data-draw="val" data-source="latest" data-field="debt_sd_dollars" data-row="0" data-fmt="num2">—</span> ÷ assets <span data-draw="val" data-source="latest" data-field="asset_sd_dollars" data-row="0" data-fmt="num2">—</span> ($B × years)</p>
+      </div>
+      <div class="lq-card" id="tile-runway">
+        <p class="lq-tile-label">Months until stable funding ratio falls below 120% with no new term issuance</p>
+        <span class="lq-big" data-draw="val" data-source="rolldown_sum" data-field="months_to_floor" data-row="0" data-fmt="int">—</span>
+        <p class="lq-meta">Below the 130% early-warning limit in <span data-draw="val" data-source="rolldown_sum" data-field="months_to_ew" data-row="0" data-fmt="int">—</span> months · ratio in 12 months <span data-draw="val" data-source="rolldown_sum" data-field="ratio_12m" data-row="0" data-fmt="pct">—</span></p>
+      </div>
+      <div class="lq-card" id="tile-shock">
+        <p class="lq-tile-label">Spread duration ratio if rates rise 100 bp</p>
+        <span class="lq-big" data-draw="val" data-source="sd_rate_sensitivity" data-where="shock_bp=100" data-field="sd_ratio_pct" data-fmt="pct">—</span>
+        <p class="lq-meta">If rates fall 100 bp <span data-draw="val" data-source="sd_rate_sensitivity" data-where="shock_bp=-100" data-field="sd_ratio_pct" data-fmt="pct">—</span> · higher rates extend MBS and loan spread durations</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="lq-card" id="history">
+    <div class="lq-row">
+      <h2>60-day history against requirement and early-warning limit</h2>
+      <select class="dash-select" id="hist-metric" aria-label="Ratio to chart">
+        <option value="stable">Stable funding ÷ less-liquid assets</option>
+        <option value="sd">Spread duration ratio</option>
+      </select>
+    </div>
+    <ul class="lq-legend"><li><i class="line" data-draw="legcolor" data-i="0"></i>Daily ratio</li><li><i class="dash" style="border-color:var(--cds-chart-status-critical)"></i>Requirement</li><li><i class="dash" style="border-color:var(--color-warn)"></i>Early-warning limit</li></ul>
+    <div class="lq-chart" data-draw="histchart" data-source="ratio_history" role="img" aria-label="Daily history of the selected ratio with its requirement and early-warning lines"></div>
+  </section>
+
+  <div class="lq-grid2">
+    <section class="lq-card" id="rolldown">
+      <h2>Stable funding ratio roll-down with no new term issuance</h2>
+      <p class="lq-note">Debt leaves the numerator as it drops below one year remaining (or to first call); buyouts add to and runoff reduces less-liquid assets.</p>
+      <ul class="lq-legend"><li><i class="line" data-draw="legcolor" data-i="0"></i>Projected ratio</li><li><i data-draw="legcolor" data-i="1"></i>Debt dropping below 1 year</li><li><i class="dash" style="border-color:var(--cds-chart-status-critical)"></i>120% floor</li><li><i class="dash" style="border-color:var(--color-warn)"></i>130% early warning</li></ul>
+      <div class="lq-chart" data-draw="rollchart" data-source="stable_rolldown latest" role="img" aria-label="Projected stable funding ratio by month for the next 12 months with no new issuance"></div>
+    </section>
+    <section class="lq-card" id="sensitivity">
+      <h2>Spread duration ratio under parallel rate shocks</h2>
+      <p class="lq-note">Re-run of the spread-duration model with the curve shifted; prepayment slows as rates rise, extending asset spread duration.</p>
+      <ul class="lq-legend"><li><i class="line" data-draw="legcolor" data-i="0"></i>Ratio after shock</li><li><i class="dash" style="border-color:var(--cds-chart-status-critical)"></i>60% floor</li><li><i class="dash" style="border-color:var(--color-warn)"></i>65% early warning</li></ul>
+      <div class="lq-chart" data-draw="senschart" data-source="sd_rate_sensitivity" role="img" aria-label="Spread duration ratio after parallel rate shocks from minus 100 to plus 100 basis points"></div>
+    </section>
+  </div>
+
+  <div class="lq-grid2">
+    <section class="lq-card" id="debt">
+      <h2>Unsecured debt</h2>
+      <p class="lq-note">Only debt with more than one year to maturity or first call counts as stable funding; all unsecured debt counts toward spread duration.</p>
+      <div class="lq-tablewrap">
+        <table class="lq-table" data-source="debt_components" data-row-key="component">
+          <thead><tr><th data-field="component">Component</th><th data-field="counts_as_stable">Stable?</th><th class="n" data-field="amount_bn">Amount</th><th class="n" data-field="spread_duration_yrs">Spread dur.</th><th class="n" data-field="sd_dollars">SD dollars</th></tr></thead>
+          <tbody data-draw="debttable"></tbody>
+          <tfoot data-draw="debttotal"></tfoot>
+        </table>
+      </div>
+    </section>
+    <section class="lq-card" id="assets">
+      <h2>Retained mortgage portfolio</h2>
+      <p class="lq-note">Less-liquid assets form the stable funding denominator; all retained assets form the spread duration denominator.</p>
+      <div class="lq-tablewrap">
+        <table class="lq-table" data-source="asset_components" data-row-key="component">
+          <thead><tr><th data-field="component">Component</th><th data-field="liquidity_class">Class</th><th class="n" data-field="amount_bn">Amount</th><th class="n" data-field="spread_duration_yrs">Spread dur.</th><th class="n" data-field="sd_dollars">SD dollars</th></tr></thead>
+          <tbody data-draw="assettable"></tbody>
+          <tfoot data-draw="assettotal"></tfoot>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="lq-grid2">
+    <section class="lq-card" id="attribution">
+      <h2>Why the ratios moved today</h2>
+      <p class="lq-note">Numerator effect at yesterday's denominator, then denominator effect; each ratio's drivers sum to its change.</p>
+      <div class="lq-tablewrap">
+        <table class="lq-table" data-source="ratio_attribution" data-row-key="ratio,driver">
+          <thead><tr><th data-field="ratio">Ratio</th><th data-field="driver">Driver</th><th data-field="side">Side</th><th class="n" data-field="impact_pp">Impact</th></tr></thead>
+          <tbody data-draw="attrtable"></tbody>
+          <tfoot data-draw="attrtotal"></tfoot>
+        </table>
+      </div>
+    </section>
+    <section class="lq-card" id="market">
+      <h2>Market inputs to spread duration</h2>
+      <p class="lq-note">Curves, volatility and prepayment speeds drive the spread-duration model.</p>
+      <div class="lq-tablewrap">
+        <table class="lq-table" data-source="market_inputs" data-row-key="indicator">
+          <thead><tr><th data-field="indicator">Indicator</th><th data-field="category">Type</th><th class="n" data-field="level">Level</th><th class="n" data-field="chg_1d">1-day change</th></tr></thead>
+          <tbody data-draw="mktable"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <footer class="lq-foot" id="notes">
+    <details>
+      <summary>Definitions, requirement sources and assumptions</summary>
+      <ul>
+        <li>All figures are synthetic sample data for a fictional Enterprise. They are not any Enterprise's actual positions.</li>
+        <li>Scope: the two balance-sheet ratio tests, which compare the retained mortgage portfolio with corporate unsecured debt. The 30-day and 365-day cash-flow tests are enterprise-wide and still apply, but are outside this dashboard.</li>
+        <li>Stable funding ratio: unsecured debt with more than one year to maturity (callables: to first call) divided by less-liquid retained assets. Discount notes never count.</li>
+        <li>Spread duration ratio: Σ(debt amount × spread duration) ÷ Σ(retained asset amount × spread duration), across all unsecured debt and all retained assets.</li>
+        <li>The 120% and 60% floors come from FHFA's 2021 proposed rule (RIN 2590-AB09), withdrawn in October 2025. Replace them, and the definitions above, with the supervisory directive's values. Early-warning limits (130%, 65%) are illustrative internal triggers.</li>
+        <li>Roll-down assumes no new term issuance, no calls beyond the first-call convention, and illustrative buyout and runoff rates.</li>
+      </ul>
+    </details>
+  </footer>
+</div>
+
+<script>
+window.LQ = (function () {
+  const LIM = {
+    stable: { field: 'stable_ratio_pct', req: 120, ew: 130 },
+    sd:     { field: 'sd_ratio_pct',     req: 60,  ew: 65 }
+  };
+  const f1 = d3.format(',.1f'), f0 = d3.format(',.0f'), f2 = d3.format(',.2f');
+  const fmt = {
+    bn: (v) => '$' + f2(v),
+    bnchg: (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + '$' + f2(Math.abs(v)),
+    pct: (v) => f1(v) + '%',
+    ppchg: (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + f1(Math.abs(v)) + ' pp',
+    pp2: (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + f2(Math.abs(v)) + ' pp',
+    int: (v) => f0(v),
+    num2: (v) => f2(v),
+    date: (v) => d3.utcFormat('%b %-d, %Y')(d3.utcParse('%Y-%m-%d')(v)),
+    month: (v) => d3.utcFormat('%B %Y')(d3.utcParse('%Y-%m')(v)),
+    raw: (v) => String(v)
+  };
+  function tip(el) {
+    const t = document.createElement('div');
+    t.className = 'lq-tip'; t.hidden = true; el.appendChild(t);
+    return {
+      show(lines, x, y) {
+        t.replaceChildren();
+        lines.forEach(([k, v], i) => {
+          const row = document.createElement('div');
+          if (i === 0 && v === undefined) { row.textContent = k; }
+          else { const a = document.createElement('span'); a.className = 'k'; a.textContent = k + ' '; const b = document.createElement('span'); b.textContent = v; row.append(a, b); }
+          t.appendChild(row);
+        });
+        t.hidden = false;
+        const w = t.offsetWidth, W = el.clientWidth;
+        t.style.left = Math.max(0, Math.min(W - w, x + 12)) + 'px';
+        t.style.top = Math.max(0, y - 10) + 'px';
+      },
+      hide() { t.hidden = true; }
+    };
+  }
+  function empty(el, s) {
+    el.replaceChildren();
+    el.classList.toggle('dash-skeleton', s.status === 'loading');
+    if (s.status === 'error') { const p = document.createElement('p'); p.className = 'lq-note'; p.textContent = 'This data failed to load.'; el.appendChild(p); }
+  }
+  function frame(el, H, m) {
+    const W = el.clientWidth;
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+    return { W, svg };
+  }
+  function yAxis(svg, y, W, m, f) {
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(f));
+  }
+  function hline(svg, y, v, W, m, color) {
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', color).attr('stroke-dasharray', '5 4').attr('stroke-width', 1.5);
+  }
+  return { LIM, fmt, tip, empty, frame, yAxis, hline };
+})();
+</script>
+
+<script>
+dash.calc('latest', {
+  title: 'Latest day of ratio history',
+  description: 'The most recent row of the daily ratio history.',
+  inputs: ['ratio_history'],
+  fn: (history) => history.length ? [history[history.length - 1]] : []
+});
+dash.calc('tests', {
+  title: 'Ratio test status',
+  description: 'Each ratio today, its one-day change, requirement, early-warning limit and status (Breach below requirement, Watch below early warning).',
+  inputs: ['ratio_history'],
+  fn: (history) => {
+    if (history.length < 2) return [];
+    const t = history[history.length - 1], y = history[history.length - 2], L = window.LQ.LIM;
+    return Object.keys(L).map((k) => {
+      const v = +t[L[k].field], p = +y[L[k].field];
+      return { test: k, value: v, chg: Math.round((v - p) * 10) / 10, requirement: L[k].req, early_warning: L[k].ew,
+        status: v < L[k].req ? 'Breach' : v < L[k].ew ? 'Watch' : 'Pass' };
+    });
+  }
+});
+dash.calc('status_counts', {
+  title: 'Tests passing and on watch',
+  description: 'Number of ratio tests at or above requirement, and number below their early-warning limit.',
+  inputs: ['tests'],
+  fn: (tests) => [{ pass: tests.filter((t) => t.status !== 'Breach').length, watch: tests.filter((t) => t.status === 'Watch').length }]
+});
+dash.calc('rolldown_sum', {
+  title: 'Stable funding runway',
+  description: 'Months until the projected ratio first falls below the 120% floor and the 130% early-warning limit, and the ratio after 12 months, with no new term issuance.',
+  inputs: ['stable_rolldown'],
+  fn: (roll) => {
+    if (!roll.length) return [];
+    const L = window.LQ.LIM.stable;
+    const iF = roll.findIndex((r) => +r.stable_ratio_pct < L.req), iE = roll.findIndex((r) => +r.stable_ratio_pct < L.ew);
+    return [{ months_to_floor: iF < 0 ? roll.length + 1 : iF + 1, floor_month: iF < 0 ? null : roll[iF].month,
+      months_to_ew: iE < 0 ? roll.length + 1 : iE + 1, ratio_12m: +roll[roll.length - 1].stable_ratio_pct }];
+  }
+});
+dash.calc('debt_tot', {
+  title: 'Unsecured debt totals',
+  description: 'Total unsecured debt, the part that counts as stable funding, and total spread-duration dollars.',
+  inputs: ['debt_components'],
+  fn: (rows) => [{ amount_bn: d3.sum(rows, (r) => +r.amount_bn), stable_bn: d3.sum(rows.filter((r) => r.counts_as_stable === 'Yes'), (r) => +r.amount_bn),
+    sd_dollars: Math.round(d3.sum(rows, (r) => +r.sd_dollars) * 100) / 100 }]
+});
+dash.calc('asset_tot', {
+  title: 'Retained portfolio totals',
+  description: 'Total retained assets, less-liquid assets, and total spread-duration dollars.',
+  inputs: ['asset_components'],
+  fn: (rows) => [{ amount_bn: d3.sum(rows, (r) => +r.amount_bn), less_liquid_bn: d3.sum(rows.filter((r) => r.liquidity_class === 'Less-liquid'), (r) => +r.amount_bn),
+    sd_dollars: Math.round(d3.sum(rows, (r) => +r.sd_dollars) * 100) / 100 }]
+});
+dash.calc('attr_tot', {
+  title: 'Total change by ratio',
+  description: 'Sum of attribution drivers for each ratio.',
+  inputs: ['ratio_attribution'],
+  fn: (rows) => d3.groups(rows, (r) => r.ratio).map(([ratio, rs]) => ({ ratio, impact_pp: Math.round(d3.sum(rs, (r) => +r.impact_pp) * 100) / 100 }))
+});
+</script>
+
+<script>
+dash.draw('val', (el) => {
+  const s = dash.data(el.dataset.source);
+  el.classList.toggle('dash-skeleton', s.status === 'loading');
+  el.classList.remove('lq-good', 'lq-bad');
+  if (s.status !== 'ok') { el.textContent = '—'; return; }
+  let v;
+  if (Array.isArray(s.data)) {
+    let row;
+    if (el.dataset.where) { const [k, w] = el.dataset.where.split('='); row = s.data.find((r) => String(r[k]) === w); }
+    else row = s.data[+(el.dataset.row || 0)];
+    v = row ? row[el.dataset.field] : undefined;
+  } else v = s.data;
+  if (v === undefined || v === null || v === '') { el.textContent = '—'; return; }
+  const k = el.dataset.fmt || 'raw', f = window.LQ.fmt[k];
+  el.textContent = (k === 'date' || k === 'month' || k === 'raw') ? f(v) : f(+v);
+  if (el.dataset.good === 'up' && +v !== 0) el.classList.add(+v > 0 ? 'lq-good' : 'lq-bad');
+});
+dash.draw('badge', (el) => {
+  const s = dash.data('tests');
+  el.classList.remove('lq-pass', 'lq-watch', 'lq-breach');
+  el.classList.toggle('dash-skeleton', s.status === 'loading');
+  if (s.status !== 'ok') { el.textContent = '—'; return; }
+  const [k, w] = el.dataset.where.split('=');
+  const row = s.data.find((r) => r[k] === w);
+  el.textContent = row ? row.status : '—';
+  if (row) el.classList.add('lq-' + row.status.toLowerCase());
+});
+dash.draw('legcolor', (el) => { el.style.background = dash.colors[+(el.dataset.i || 0)]; });
+</script>
+
+<script>
+document.querySelectorAll('#hist-metric').forEach((sel) => sel.addEventListener('change', () => dash.draw('histchart')));
+dash.draw('histchart', (el) => {
+  const s = dash.data('ratio_history');
+  if (s.status !== 'ok' || !s.data.length) return window.LQ.empty(el, s);
+  el.classList.remove('dash-skeleton'); el.replaceChildren();
+  const sel = document.querySelector('#hist-metric'), key = sel ? sel.value : 'stable';
+  const L = window.LQ.LIM[key], parse = d3.utcParse('%Y-%m-%d');
+  const numF = key === 'stable' ? ['stable_funding_bn', 'less_liquid_bn'] : ['debt_sd_dollars', 'asset_sd_dollars'];
+  const data = s.data.map((r) => ({ d: parse(r.date), v: +r[L.field], a: +r[numF[0]], b: +r[numF[1]] }));
+  const H = 250, m = { t: 10, r: 12, b: 26, l: 48 };
+  const { W, svg } = window.LQ.frame(el, H, m);
+  svg.attr('role', 'img').attr('aria-label', 'Daily history of ' + (sel ? sel.selectedOptions[0].textContent : 'the ratio'));
+  const x = d3.scaleUtc().domain(d3.extent(data, (r) => r.d)).range([m.l, W - m.r]);
+  const lo = Math.min(d3.min(data, (r) => r.v), L.req), hi = Math.max(d3.max(data, (r) => r.v), L.ew), pad = (hi - lo) * 0.1 || 1;
+  const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([H - m.b, m.t]);
+  window.LQ.yAxis(svg, y, W, m, (v) => v + '%');
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 110))).tickFormat(d3.utcFormat('%b %-d')));
+  window.LQ.hline(svg, y, L.req, W, m, 'var(--cds-chart-status-critical)');
+  window.LQ.hline(svg, y, L.ew, W, m, 'var(--color-warn)');
+  svg.append('path').datum(data).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2).attr('d', d3.line().x((r) => x(r.d)).y((r) => y(r.v)));
+  const dot = svg.append('circle').attr('r', 4).style('fill', dash.colors[0]).attr('visibility', 'hidden');
+  const tp = window.LQ.tip(el), bis = d3.bisector((r) => r.d).center, F = window.LQ.fmt;
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev), r = data[bis(data, x.invert(px))];
+      dot.attr('cx', x(r.d)).attr('cy', y(r.v)).attr('visibility', 'visible');
+      const lines = [[d3.utcFormat('%b %-d, %Y')(r.d)], ['Ratio', F.pct(r.v)]];
+      if (key === 'stable') lines.push(['Stable funding', F.bn(r.a)], ['Less-liquid assets', F.bn(r.b)]);
+      else lines.push(['Debt SD dollars', F.num2(r.a)], ['Asset SD dollars', F.num2(r.b)]);
+      lines.push(['Above requirement', F.ppchg(r.v - L.req)]);
+      tp.show(lines, x(r.d), y(r.v));
+    })
+    .on('pointerleave', () => { dot.attr('visibility', 'hidden'); tp.hide(); });
+});
+</script>
+
+<script>
+dash.draw('rollchart', (el) => {
+  const s = dash.data('stable_rolldown'), t = dash.data('latest');
+  if (s.status !== 'ok' || t.status !== 'ok' || !s.data.length || !t.data.length) return window.LQ.empty(el, s.status !== 'ok' ? s : t);
+  el.classList.remove('dash-skeleton'); el.replaceChildren();
+  const L = window.LQ.LIM.stable, F = window.LQ.fmt;
+  const t0 = t.data[0];
+  const data = [{ m: 'Today', v: +t0.stable_ratio_pct, cross: 0, num: +t0.stable_funding_bn, den: +t0.less_liquid_bn }]
+    .concat(s.data.map((r) => ({ m: r.month, v: +r.stable_ratio_pct, cross: +r.debt_crossing_bn, num: +r.stable_funding_bn, den: +r.less_liquid_bn, buy: +r.buyouts_bn, run: +r.runoff_bn })));
+  const H = 250, m = { t: 10, r: 40, b: 26, l: 48 };
+  const { W, svg } = window.LQ.frame(el, H, m);
+  svg.attr('role', 'img').attr('aria-label', 'Projected stable funding ratio by month with no new issuance');
+  const x = d3.scaleBand().domain(data.map((r) => r.m)).range([m.l, W - m.r]).padding(0.3);
+  const y = d3.scaleLinear().domain([Math.min(95, d3.min(data, (r) => r.v) - 5), Math.max(d3.max(data, (r) => r.v), L.ew) + 5]).nice().range([H - m.b, m.t]);
+  const y2 = d3.scaleLinear().domain([0, d3.max(data, (r) => r.cross) * 3]).range([H - m.b, m.t]);
+  window.LQ.yAxis(svg, y, W, m, (v) => v + '%');
+  svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(3).tickFormat((v) => '$' + v));
+  const lab = (v) => v === 'Today' ? 'Now' : d3.utcFormat('%b')(d3.utcParse('%Y-%m')(v));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(data.filter((r, i) => W > 460 || i % 2 === 0).map((r) => r.m)).tickFormat(lab));
+  svg.append('g').selectAll('rect').data(data.filter((r) => r.cross > 0)).join('rect')
+    .attr('x', (r) => x(r.m)).attr('width', x.bandwidth()).attr('y', (r) => y2(r.cross)).attr('height', (r) => y2(0) - y2(r.cross)).style('fill', dash.colors[1]).attr('opacity', 0.8);
+  window.LQ.hline(svg, y, L.req, W, m, 'var(--cds-chart-status-critical)');
+  window.LQ.hline(svg, y, L.ew, W, m, 'var(--color-warn)');
+  const cx = (r) => x(r.m) + x.bandwidth() / 2;
+  svg.append('path').datum(data).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2).attr('d', d3.line().x(cx).y((r) => y(r.v)));
+  svg.append('g').selectAll('circle').data(data).join('circle').attr('r', 3).attr('cx', cx).attr('cy', (r) => y(r.v)).style('fill', (r) => r.v < L.req ? 'var(--cds-chart-status-critical)' : dash.colors[0]);
+  const tp = window.LQ.tip(el);
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev);
+      const r = data.reduce((a, b) => (Math.abs(cx(b) - px) < Math.abs(cx(a) - px) ? b : a));
+      const lines = [[r.m === 'Today' ? 'Today' : F.month(r.m)], ['Ratio', F.pct(r.v)], ['Stable funding', F.bn(r.num)], ['Less-liquid assets', F.bn(r.den)]];
+      if (r.m !== 'Today') lines.push(['Debt dropping below 1 year', F.bn(r.cross)], ['Buyouts added', F.bn(r.buy)], ['Runoff', F.bn(r.run)]);
+      tp.show(lines, cx(r), y(r.v));
+    })
+    .on('pointerleave', () => tp.hide());
+});
+</script>
+
+<script>
+dash.draw('senschart', (el) => {
+  const s = dash.data('sd_rate_sensitivity');
+  if (s.status !== 'ok' || !s.data.length) return window.LQ.empty(el, s);
+  el.classList.remove('dash-skeleton'); el.replaceChildren();
+  const L = window.LQ.LIM.sd, F = window.LQ.fmt;
+  const data = s.data.map((r) => ({ k: +r.shock_bp, v: +r.sd_ratio_pct, a: +r.debt_sd_dollars, b: +r.asset_sd_dollars })).sort((p, q) => p.k - q.k);
+  const H = 250, m = { t: 10, r: 16, b: 26, l: 48 };
+  const { W, svg } = window.LQ.frame(el, H, m);
+  svg.attr('role', 'img').attr('aria-label', 'Spread duration ratio after parallel rate shocks');
+  const x = d3.scalePoint().domain(data.map((r) => r.k)).range([m.l + 20, W - m.r - 20]);
+  const y = d3.scaleLinear().domain([Math.min(L.req, d3.min(data, (r) => r.v)) - 2, Math.max(L.ew, d3.max(data, (r) => r.v)) + 2]).nice().range([H - m.b, m.t]);
+  window.LQ.yAxis(svg, y, W, m, (v) => v + '%');
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat((v) => (v > 0 ? '+' : '') + v + ' bp'));
+  window.LQ.hline(svg, y, L.req, W, m, 'var(--cds-chart-status-critical)');
+  window.LQ.hline(svg, y, L.ew, W, m, 'var(--color-warn)');
+  svg.append('path').datum(data).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2).attr('d', d3.line().x((r) => x(r.k)).y((r) => y(r.v)));
+  svg.append('g').selectAll('circle').data(data).join('circle').attr('r', 4).attr('cx', (r) => x(r.k)).attr('cy', (r) => y(r.v)).style('fill', dash.colors[0]);
+  svg.append('g').selectAll('text').data(data).join('text').attr('x', (r) => x(r.k)).attr('y', (r) => y(r.v) - 9).attr('text-anchor', 'middle')
+    .style('fill', 'var(--cds-text-secondary)').style('font-size', 'var(--cds-font-size-caption)').text((r) => F.pct(r.v));
+  const tp = window.LQ.tip(el);
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev);
+      const r = data.reduce((a, b) => (Math.abs(x(b.k) - px) < Math.abs(x(a.k) - px) ? b : a));
+      tp.show([[(r.k > 0 ? '+' : '') + r.k + ' bp parallel shock'], ['Ratio', F.pct(r.v)], ['Debt SD dollars', F.num2(r.a)], ['Asset SD dollars', F.num2(r.b)]], x(r.k), y(r.v));
+    })
+    .on('pointerleave', () => tp.hide());
+});
+</script>
+
+<script>
+(function () {
+  const F = window.LQ.fmt, f1 = d3.format(',.1f'), f2 = d3.format(',.2f');
+  function rows(tbody, src, cols, keyFn) {
+    const s = dash.data(src);
+    tbody.replaceChildren();
+    tbody.classList.toggle('dash-skeleton', s.status === 'loading');
+    if (s.status !== 'ok') {
+      if (s.status === 'error') { const tr = tbody.insertRow(), td = tr.insertCell(); td.colSpan = cols.length; td.textContent = 'This table failed to load.'; }
+      return;
+    }
+    s.data.forEach((r) => {
+      const tr = tbody.insertRow();
+      if (keyFn) tr.dataset.key = keyFn(r);
+      cols.forEach(([k, f, cls]) => { const td = tr.insertCell(); if (cls) td.className = cls; td.textContent = f ? f(r[k], r) : r[k]; });
+    });
+  }
+  function foot(tfoot, src, specs) {
+    const s = dash.data(src);
+    tfoot.replaceChildren();
+    if (s.status !== 'ok' || !Array.isArray(s.data)) return;
+    specs.forEach(({ label, span, where, cells }) => {
+      const row = where ? s.data.find((r) => String(r[where[0]]) === where[1]) : s.data[0];
+      if (!row) return;
+      const tr = tfoot.insertRow(), first = tr.insertCell(); first.textContent = label; first.colSpan = span;
+      cells.forEach(([field, f]) => {
+        const td = tr.insertCell(); td.className = 'n';
+        if (!field) return;
+        td.dataset.source = src; td.dataset.field = field;
+        if (where) td.dataset.where = where[0] + '=' + where[1]; else td.dataset.row = '0';
+        td.textContent = f(+row[field]);
+      });
+    });
+  }
+  const enc = (v) => encodeURIComponent(v);
+  dash.draw('debttable', (el) => rows(el, 'debt_components', [['component'], ['counts_as_stable'], ['amount_bn', (v) => F.bn(+v), 'n'], ['spread_duration_yrs', (v) => f1(+v) + 'y', 'n'], ['sd_dollars', (v) => f2(+v), 'n']]));
+  dash.draw('debttotal', (el) => foot(el, 'debt_tot', [
+    { label: 'Total unsecured debt', span: 2, cells: [['amount_bn', F.bn], [null], ['sd_dollars', f2]] },
+    { label: 'Of which stable funding', span: 2, cells: [['stable_bn', F.bn], [null], [null]] }]));
+  dash.draw('assettable', (el) => rows(el, 'asset_components', [['component'], ['liquidity_class'], ['amount_bn', (v) => F.bn(+v), 'n'], ['spread_duration_yrs', (v) => f1(+v) + 'y', 'n'], ['sd_dollars', (v) => f2(+v), 'n']]));
+  dash.draw('assettotal', (el) => foot(el, 'asset_tot', [
+    { label: 'Total retained portfolio', span: 2, cells: [['amount_bn', F.bn], [null], ['sd_dollars', f2]] },
+    { label: 'Of which less-liquid', span: 2, cells: [['less_liquid_bn', F.bn], [null], [null]] }]));
+  dash.draw('attrtable', (el) => rows(el, 'ratio_attribution', [['ratio'], ['driver'], ['side'], ['impact_pp', (v) => F.pp2(+v), 'n']], (r) => enc(r.ratio) + ',' + enc(r.driver)));
+  dash.draw('attrtotal', (el) => foot(el, 'attr_tot', [
+    { label: 'Change in stable funding ratio', span: 3, where: ['ratio', 'Stable funding'], cells: [['impact_pp', F.pp2]] },
+    { label: 'Change in spread duration ratio', span: 3, where: ['ratio', 'Spread duration'], cells: [['impact_pp', F.pp2]] }]));
+  const lvl = (v, r) => r.unit === '%' ? f2(+v) + '%' : r.unit === 'CPR' ? f1(+v) + ' CPR' : d3.format(',.0f')(+v) + ' ' + r.unit;
+  const chg = (v, r) => { const n = +v, sg = n > 0 ? '+' : n < 0 ? '−' : ''; if (r.unit === '%') return sg + d3.format(',.0f')(Math.abs(n * 100)) + ' bp'; if (r.unit === 'CPR') return sg + f1(Math.abs(n)) + ' CPR'; return sg + d3.format(',.0f')(Math.abs(n)) + ' ' + (r.unit === 'bp/yr' ? 'bp/yr' : 'bp'); };
+  dash.draw('mktable', (el) => rows(el, 'market_inputs', [['indicator'], ['category'], ['level', lvl, 'n'], ['chg_1d', chg, 'n']]));
+})();
+</script>
+
+</div>
+</body>
+</html>

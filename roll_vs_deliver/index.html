@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roll or Deliver</title>
+<!--
+  Roll or take delivery: a standalone decision tool for TBA dollar rolls.
+  One file, no server and no build step: open it in a browser. Inputs are typed in, imported from a CSV, or fetched
+  from a data feed (Data feeds card). Inputs are kept in this browser's local storage between visits.
+  With "Whole months" the calculations follow roll_vs_delivery_illustration.xlsx in this folder (same formulas, same
+  example values). With "Actual settlement dates" (the default) they use the market's convention (invoice prices with
+  accrued interest, actual days, the pay date), on SIFMA's published settlement calendar (January 2026 to
+  December 2027, embedded below), with later months estimated. They live in the script block with
+  id "engine" below, as pure functions, so they can be tested on their own.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#F3F4F6;--card:#FFFFFF;--ink:#15202B;--muted:#5B6572;--line:#E3E7EC;--blue:#1F4E8C;--navy:#0B3A6E;
+ --orange:#D9772B;--amber:#A84F15;--green:#1F7A4D;--red:#B23434;--purple:#7A5AA6}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.hdr{background:var(--ink);color:#fff;padding:12px max(clamp(16px,3vw,32px),env(safe-area-inset-left,0px));display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px}
+.hdr h1{font-size:18px;margin:0;letter-spacing:-.01em}
+.hdr .sub{color:#B8C1CC;font-size:11px;margin:2px 0 0 0}
+.hdr .sp{flex:1}
+.hdr .hb{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hdr label{font-size:11px;color:#B8C1CC;display:flex;gap:6px;align-items:center}
+.hdr input[type=date]{font:500 12px Inter,sans-serif;border-radius:6px;border:1px solid #3A4654;background:#22303D;color:#fff;padding:5px 8px;min-height:32px;color-scheme:dark}
+.hbtn{font:500 12px Inter,sans-serif;border-radius:6px;border:1px solid #3A4654;background:#22303D;color:#fff;padding:6px 10px;min-height:32px;cursor:pointer}
+.hbtn:hover{background:#2C3B4A}
+.wrap{padding:20px max(clamp(16px,3vw,32px),env(safe-area-inset-left,0px)) 48px;display:flex;flex-direction:column;gap:20px;max-width:1400px;margin:0 auto}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 20px;min-width:0;overflow-x:auto;display:flex;flex-direction:column;gap:12px}
+.card.full{grid-column:1/-1}
+.card h2{font-size:14px;font-weight:600;margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.card h2 .tools{display:inline-flex;gap:4px;margin-left:auto}
+.tb{font:500 10px Inter,sans-serif;color:var(--muted);background:#fff;border:1px solid #C9D1DA;border-radius:5px;padding:3px 7px;cursor:pointer;min-height:24px}
+.tb:hover{border-color:var(--blue);color:var(--blue)}
+.card.collapsed>*:not(h2){display:none}
+.card>.sub{font-size:11px;color:var(--muted);margin-top:-8px}
+.divider{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #C9D1DA;padding:8px 0 6px 0;display:flex;align-items:center;gap:8px}
+.note{font-size:11px;color:var(--muted);line-height:1.5}
+.lbl{font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.natag{display:inline-block;font:600 9px Inter,sans-serif;text-transform:uppercase;letter-spacing:.05em;background:#EEF1F4;color:var(--muted);border-radius:8px;padding:1px 6px;vertical-align:middle}
+.natag.ex{background:#FFF1E0;color:var(--amber);border:1px solid #F0D9C0}
+.natag.feed{background:#E8EEF5;color:var(--blue);border:1px solid #C9D7EA}
+.natag.ok{background:#E3F3E8;color:var(--green)}
+.banner{background:#FFF8F0;border:1px solid #F0D9C0;color:#7A3D10;border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.5}
+.banner b{color:var(--amber)}
+.errbar{background:#FDF3F3;border:1px solid #F2C9C9;color:var(--red);border-radius:8px;padding:8px 14px;font-size:12px}
+.flds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0}
+.fld .hint{font-size:11px;color:var(--muted)}
+.fld .inl{display:flex;gap:6px;align-items:center}
+input[type=number],input[type=text],select{font:500 12px Inter,system-ui,sans-serif;color:var(--ink);background:#fff;border:1px solid #C9D1DA;border-radius:6px;padding:5px 8px;min-height:32px;width:100%;min-width:0;font-variant-numeric:tabular-nums}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+input.bad{border-color:var(--red);background:#FDF3F3}
+.sect{border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.sect h3{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0;display:flex;gap:6px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.sg{font:500 11px Inter,sans-serif;cursor:pointer;color:var(--ink);padding:5px 9px;min-height:30px;border-radius:5px;border:1px solid #C9D1DA;background:#fff}
+.sg.on{border-color:var(--blue);background:var(--blue);color:#fff}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.ptiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.ptile{background:#F6F7F9;border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ptile .l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.ptile .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.ptile .s{font-size:11px;color:var(--muted)}
+.ptile.key{background:#FFF1E0}
+table{border-collapse:collapse;width:100%}
+table.g{font-size:12px}
+table.g td,table.g th{padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line);white-space:nowrap}
+table.g th{font-weight:600;color:var(--muted);font-size:10px;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid #C9D1DA;vertical-align:bottom;white-space:normal}
+table.g td.l,table.g th.l{text-align:left}
+table.g td.w{white-space:normal;text-align:left;color:var(--muted);font-size:11px;min-width:220px}
+table.g td.fm{font:400 11px "JetBrains Mono",ui-monospace,monospace;color:var(--muted);text-align:left;white-space:normal;min-width:200px}
+table.g tr.tot td{font-weight:600;background:#F6F7F9}
+table.g tr.sec td{background:#EEF1F4;font-weight:600;font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:left}
+table.g tr.sel td{background:#F4F0FA}
+table.g tr.pick{cursor:pointer}
+table.g tr.pick:hover td{background:#F6F9FD}
+table.g td input,table.g td select{min-height:28px;padding:3px 6px;font-size:12px;text-align:right}
+table.g td select{text-align:left;min-width:66px}
+table.g td.hm{text-align:center}
+table.g td.cur{outline:2px solid var(--ink);outline-offset:-2px}
+.up{color:var(--green)}.dn{color:var(--red)}
+.act{display:inline-block;font:600 10px Inter,sans-serif;text-transform:uppercase;letter-spacing:.04em;border-radius:8px;padding:2px 8px}
+.act.roll{background:#E8EEF5;color:var(--blue)}.act.del{background:#FFF1E0;color:var(--amber)}
+.big{font-size:18px;font-weight:700}
+.scroll{overflow:auto;max-height:440px}
+.scroll thead th{position:sticky;top:0;background:#fff;z-index:1}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:5px}
+.lsw{width:14px;height:0;border-top:2px solid;display:inline-block}.lsw.d{border-top-style:dashed}
+.bsw{width:10px;height:8px;display:inline-block;border-radius:2px}
+svg text{font:10px Inter,system-ui,sans-serif;fill:var(--muted)}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
+@media (max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.feedrow{display:grid;grid-template-columns:140px minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px}
+@media (max-width:760px){.feedrow{grid-template-columns:minmax(0,1fr)}}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+dl.fx{display:grid;grid-template-columns:minmax(160px,auto) minmax(0,1fr);gap:6px 14px;margin:0;font-size:12px}
+dl.fx dt{color:var(--muted)}
+dl.fx dd{margin:0;font:400 11.5px "JetBrains Mono",ui-monospace,monospace}
+ul.notes{margin:0;padding-left:18px;font-size:12px;line-height:1.55;color:var(--ink)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media print{.hdr .hb,.tools,.tb{display:none}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="hdr">
+ <div><h1>Roll or Take Delivery</h1><div class="sub">TBA dollar roll decision · one-month economics, carry over the horizon, sensitivities</div></div>
+ <div class="sp"></div>
+ <div class="hb">
+  <label for="asOf">As of <input type="date" id="asOf"></label>
+  <button class="hbtn" id="bExport" type="button" title="Save every input to a JSON file">Export inputs</button>
+  <button class="hbtn" id="bImport" type="button" title="Load inputs from a JSON file saved by Export inputs">Import inputs</button>
+  <button class="hbtn" id="bResults" type="button" title="Decision table and horizon schedule as CSV">Download results</button>
+  <button class="hbtn" id="bReset" type="button">Reset to example</button>
+  <input type="file" id="fImport" accept=".json,application/json" class="sr" aria-label="Inputs file">
+  <input type="file" id="fQuotes" accept=".csv,text/csv" class="sr" aria-label="Quotes CSV file">
+  <input type="file" id="fCal" accept=".csv,text/csv" class="sr" aria-label="Settlement calendar CSV file">
+ </div>
+</header>
+
+<main class="wrap">
+ <div class="banner" id="banner"><b>Example values.</b> The quotes, prices and rates below are illustrative, the same as in
+  <span class="mono">roll_vs_delivery_illustration.xlsx</span>. Replace them with the desk's quotes and today's SOFR, import a quotes CSV,
+  or connect a data feed. Inputs are kept in this browser between visits.</div>
+ <div class="errbar" id="errbar" hidden></div>
+
+ <!-- ============================================================ inputs -->
+ <div class="row">
+  <section class="card" id="cMarket"><h2>Market and funding<span class="tools"><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub">Shared by every position. Yellow-cell inputs in the worksheet.</div>
+   <div class="fld"><span class="lbl">Day count</span><div class="seg" id="mDates" role="radiogroup" aria-label="Date convention"></div>
+    <div class="hint" id="datesHint"></div></div>
+   <div class="flds">
+    <div class="fld"><label class="lbl" for="mSofr">SOFR (%)</label>
+     <div class="inl"><input type="number" id="mSofr" step="0.01" data-m="sofr"><button class="tb" type="button" id="bSofrFeed" title="Fetch from the SOFR feed">Fetch</button></div>
+     <div class="hint">Benchmark one-month financing rate. <span id="sofrSrc"></span></div></div>
+    <div class="fld"><label class="lbl" for="mSpread">Our debt spread to SOFR (bp)</label><input type="number" id="mSpread" step="1" data-m="spread">
+     <div class="hint">Our funding = SOFR + spread. Negative if we fund below SOFR.</div></div>
+    <div class="fld" id="fDelay"><label class="lbl" for="mDelay">Payment delay (months)</label><input type="number" id="mDelay" step="1" min="0" max="3" data-m="delay">
+     <div class="hint">Whole months only: how long the holder waits for coupon and principal. 0 ignores it.</div></div>
+    <div class="fld" id="fPay"><span class="lbl">Coupon and principal paid on</span><div id="payShow" style="font-size:13px;font-weight:600;min-height:32px;display:flex;align-items:center"></div>
+     <div class="hint">Day of the month after settlement, or the next business day. The wait from the back settlement to this day is the payment delay. Set per product on the settlement calendar card.</div></div>
+    <div class="fld"><label class="lbl" for="mThr">Roll when advantage is above (bp)</label><input type="number" id="mThr" step="1" data-m="threshold">
+     <div class="hint">The decision rule's threshold. 0 = any advantage.</div></div>
+   </div>
+  </section>
+  <section class="card" id="cPath"><h2>Specialness path and horizon<span class="tools"><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub">Month 1 uses the specialness implied by each position's quote. Later months follow this path.</div>
+   <div class="flds">
+    <div class="fld"><label class="lbl" for="mLr">Long-run specialness (bp)</label><input type="number" id="mLr" step="1" data-m="lr">
+     <div class="hint">Where specialness settles. No quote exists this far out.</div></div>
+    <div class="fld"><label class="lbl" for="mFade">Months to fade</label><input type="number" id="mFade" step="1" min="0" data-m="fade">
+     <div class="hint">From the quote-implied value to the long-run level. 0 = long-run from month 1.</div></div>
+    <div class="fld"><label class="lbl" for="mHor">Horizon (months)</label><input type="number" id="mHor" step="1" min="1" max="36" data-m="horizon">
+     <div class="hint">Up to 36. The worksheet uses 12.</div></div>
+   </div>
+   <div class="fld"><label class="lbl" for="mPath">SOFR path for months 2 onward (%, optional)</label>
+    <input type="text" id="mPath" data-m="sofrPath" placeholder="blank = SOFR stays where it is, e.g. 4.25, 4.20, 4.15">
+    <div class="hint" id="pathHint">Comma-separated, one per month from month 2; the last value repeats. Month 1 uses the SOFR above, the rate the quotes are measured against.</div></div>
+  </section>
+ </div>
+
+ <section class="card full" id="cPos"><h2>Positions and roll quotes<span class="tools">
+   <button class="tb" type="button" id="bAdd">Add position</button><button class="tb" type="button" id="bQuotes">Import quotes CSV</button>
+   <button class="tb" type="button" id="bTemplate">CSV template</button><button class="tb" data-csv type="button">CSV</button>
+   <button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub">One row per TBA position to decide. Price accepts decimals (100.50) or 32nds (100-16, 100-16+). Drop in 32nds: 3.25, or 3+ for 3½. Pick a row to see its workings below.</div>
+  <div style="overflow-x:auto"><table class="g" id="tPos"><thead><tr><th class="l">Show</th><th class="l">Product</th><th>Coupon (%)</th><th>Face ($mm)</th>
+   <th>Front-month price</th><th>Quoted drop (32nds)</th><th>Market speed (CPR %)</th><th>Speed of pools we'd receive (CPR %)</th><th>Scheduled principal (% a month)</th><th>Front settlement</th><th>Back settlement</th><th class="l">Source</th><th></th></tr></thead>
+   <tbody id="posBody"></tbody></table></div>
+  <div class="note">Market speed: the prepayment speed the roll is priced at. Pools we'd receive: set it above the market speed to see the cost of cheapest-to-deliver pools on a premium coupon. Changing the product resets scheduled principal to that product's typical value (30Y 0.10%, 20Y 0.22%, 15Y 0.36%). Settlement dates: leave blank to take them from the settlement calendar (shown greyed), or type YYYY-MM-DD to override, for example to match a quote.</div>
+ </section>
+
+ <!-- ============================================================ decision -->
+ <div class="divider">Decision</div>
+ <section class="card full" id="cDec"><h2>Roll or deliver<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub" id="decSub"></div>
+  <div class="ptiles" id="decTiles"></div>
+  <div style="overflow-x:auto"><table class="g"><thead><tr><th class="l">Position</th><th class="l">Roll period</th><th>Decide by</th><th>Back-month price</th><th>Implied financing</th><th>Specialness (bp)</th>
+   <th>Break-even drop at SOFR (32nds)</th><th>Break-even drop at our funding (32nds)</th><th>Advantage (32nds, front period)</th><th>Advantage (bp a year)</th>
+   <th>Advantage ($, front period)</th><th>Break-even specialness (bp)</th><th>Signal</th></tr></thead><tbody id="decBody"></tbody></table></div>
+  <div class="note">Advantage: income from rolling minus carry from holding the pools over the front roll period, against our own funding rate and the pools we would receive. Rolling wins when specialness is above the break-even. Click a row to show its workings.</div>
+ </section>
+
+ <section class="card full" id="cWork"><h2><span id="workTitle">Worked calculation</span><span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub" id="workSub"></div>
+  <div class="ptiles" id="workTiles"></div>
+  <div style="overflow-x:auto"><table class="g"><thead><tr><th class="l">Item</th><th>Per 100 face</th><th>Dollars</th><th class="l">Formula, with this position's numbers</th><th class="l">What it is</th></tr></thead><tbody id="workBody"></tbody></table></div>
+ </section>
+
+ <!-- ============================================================ horizon -->
+ <div class="divider">Over the horizon</div>
+ <div class="row">
+  <section class="card" id="cCmp"><h2><span id="cmpTitle">Strategy comparison</span><span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="cmpSub"></div>
+   <div class="ctl"><div class="seg" id="cmpView" role="radiogroup" aria-label="Measure"></div>
+    <label class="fld" style="flex-direction:row;align-items:center;gap:6px;width:auto"><span class="lbl">Price move a month (32nds)</span><input type="number" id="mPx" data-m="pxMove" step="1" style="width:80px"></label></div>
+   <table class="g"><thead><tr><th class="l">$</th><th>Take delivery</th><th>Roll</th><th>Roll − deliver</th></tr></thead><tbody id="cmpBody"></tbody></table>
+   <div class="note" id="cmpNote"></div>
+  </section>
+  <section class="card" id="cBr"><h2>Why they differ, and the break-even<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="brSub"></div>
+   <div class="ptiles" id="brTiles"></div>
+   <table class="g"><thead><tr><th class="l">Roll advantage, split</th><th>Month 1</th><th>Horizon</th></tr></thead><tbody id="brBody"></tbody></table>
+   <div class="note">Specialness: the roll financing below SOFR. Funding spread: our debt cost against SOFR. Delivered pools: receiving pools faster or slower than the speed the roll is priced at. Break-even over the horizon: rolling earns more than delivery as long as specialness averages above it, holding everything else as entered.</div>
+  </section>
+ </div>
+
+ <section class="card full" id="cSch"><h2><span id="schTitle">Month by month</span><span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub" id="schSub"></div>
+  <div id="schChart"></div>
+  <div class="legend"><span>Months along the bottom</span><span><i class="bsw" style="background:var(--blue)"></i>Roll advantage in the month (ahead)</span><span><i class="bsw" style="background:var(--orange)"></i>(behind)</span><span><i class="lsw" style="border-color:var(--ink)"></i>Cumulative</span></div>
+  <div class="scroll"><table class="g"><thead><tr><th>Month</th><th class="l">Roll period</th><th>Face at start</th><th>Specialness (bp)</th><th>SOFR</th><th>Roll financing rate</th><th>Drop (32nds)</th>
+   <th>Deliver: coupon</th><th>Deliver: accrued interest</th><th>Deliver: principal repaid</th><th>Deliver: financing cost</th><th>Deliver: loss on principal at par</th><th>Deliver: cost of waiting</th>
+   <th>Deliver: carry</th><th>Roll: drop income</th><th>Roll advantage</th><th>Cumulative</th></tr></thead><tbody id="schBody"></tbody></table></div>
+  <div class="note">Rates and prices hold where they are unless a SOFR path is entered. The rolled position is kept the same size as the delivered pools each month, so the two are like for like. Principal repaid is cash, not income; only its gain or loss against the price is income.</div>
+ </section>
+
+ <div class="row">
+  <section class="card" id="cBs"><h2>Balance sheet<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="bsSub"></div>
+   <div class="ptiles" id="bsTiles"></div>
+   <div id="bsChart"></div>
+   <div class="legend"><span><i class="lsw" style="border-color:var(--blue)"></i>Delivered: pools held</span><span><i class="lsw d" style="border-color:var(--navy)"></i>Delivered: debt outstanding</span><span><i class="lsw" style="border-color:var(--orange)"></i>Rolled: TBA face (no debt)</span></div>
+  </section>
+  <section class="card" id="cCf"><h2>Cash flows<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="cfSub"></div>
+   <div class="ctl"><div class="seg" id="cfView" role="radiogroup" aria-label="Strategy"></div></div>
+   <div class="scroll"><table class="g"><thead id="cfHead"></thead><tbody id="cfBody"></tbody></table></div>
+   <div class="note">Cash is shown when earned. In practice coupon and principal arrive after the payment delay; the carry figures charge for that wait, the cash table does not.</div>
+  </section>
+ </div>
+
+ <!-- ============================================================ sensitivity -->
+ <div class="divider">Sensitivity</div>
+ <div class="row">
+  <section class="card" id="cSa"><h2>Drop and prepayment speed<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="saSub"></div>
+   <div class="ctl"><div class="seg" id="saView" role="radiogroup" aria-label="Measure"></div></div>
+   <div class="flds"><div class="fld"><label class="lbl" for="saDrops">Drops (32nds)</label><input type="text" id="saDrops"></div>
+    <div class="fld"><label class="lbl" for="saCprs">Speeds (CPR %)</label><input type="text" id="saCprs"></div></div>
+   <div style="overflow-x:auto"><table class="g"><thead id="saHead"></thead><tbody id="saBody"></tbody></table></div>
+   <div class="note" id="saNote"></div>
+  </section>
+  <section class="card" id="cSb"><h2>Specialness and delivered-pool speed<span class="tools"><button class="tb" data-csv type="button">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+   <div class="sub" id="sbSub"></div>
+   <div class="flds"><div class="fld"><label class="lbl" for="sbSpecs">Specialness (bp)</label><input type="text" id="sbSpecs"></div>
+    <div class="fld"><label class="lbl" for="sbMults">Delivered speed ÷ market speed</label><input type="text" id="sbMults"></div></div>
+   <div style="overflow-x:auto"><table class="g"><thead id="sbHead"></thead><tbody id="sbBody"></tbody></table></div>
+   <div class="note">Roll advantage in bp a year for the shown position. Blue: roll. Orange: take delivery. Outlined: closest to today's inputs. Rows: how fast the pools we would receive prepay against the speed the roll is priced at.</div>
+  </section>
+ </div>
+
+ <!-- ============================================================ feeds and method -->
+ <div class="divider">Data and method</div>
+ <section class="card full" id="cCal"><h2>Settlement calendar<span class="tools"><button class="tb" type="button" id="bCalImport">Import calendar CSV</button>
+   <button class="tb" type="button" id="bCalClear">Clear imported dates</button><button class="tb" type="button" id="bCalCsv">CSV</button><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub" id="calSub"></div>
+  <div class="flds" id="calMap"></div>
+  <div class="note">SIFMA's calendar does not say which securities settle in each class. 30-year UMBS in Class A and 15- and 20-year UMBS in Class B is the usual market convention; check it with your desk and change it here if needed. Pay day: UMBS pay coupon and principal on the 25th. Ginnie Mae securities pay on other days, so set this if such positions are added.</div>
+  <div class="scroll" style="max-height:360px"><table class="g"><thead><tr><th class="l">Month</th><th>Class A</th><th>Class B</th><th>Class C</th><th>Class D</th><th class="l">Source</th></tr></thead><tbody id="calBody"></tbody></table></div>
+  <div class="note">Each cell: settlement date, with the 48-hour notification date (the last day to decide) underneath. Published dates: SIFMA, <i>MBS Notification and Settlement Dates</i>, published January 29, 2026, covering January 2026 to December 2027.
+   Months after that are <b>estimated</b>: the same day of the month as the latest published year, moved to the next business day after US bond-market holidays. An estimate can be a day or two off, and one day of settlement moves the answer by roughly 15 to 20 bp a year, so import SIFMA's next calendar when it is published (same columns as the CSV button exports). Coupon and principal are paid on the 25th, or the next business day.</div>
+ </section>
+
+ <section class="card full" id="cFeed"><h2>Data feeds<span class="tools"><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="sub">Every input can be typed. Where a feed is set, Fetch fills the input and tags it with the source and date. Typing over a fed value turns it back to manual.</div>
+  <div id="feedRows" style="display:flex;flex-direction:column;gap:10px"></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="feedAuto"> Fetch every feed with a URL when the page opens</label>
+  <div class="note">A feed is a URL that returns JSON (pick the value with a dotted path such as <span class="mono">refRates.0.percentRate</span>) or, for quotes, a CSV with the template's columns. Browsers block requests to sites that do not allow cross-site reads; if Fetch reports that, serve the data from your own host or a small proxy and point the URL there. The SOFR URL is an example of a public endpoint; check it before relying on it.</div>
+ </section>
+
+ <section class="card full" id="cMeth"><h2>Method and simplifications<span class="tools"><button class="tb" data-collapse type="button" aria-label="Collapse">–</button></span></h2>
+  <div class="two">
+   <div><div class="lbl" style="margin-bottom:8px">Formulas (per 100 of face; rates as decimals)</div>
+    <dl class="fx">
+     <dt>Paydown in the month</dt><dd>λ = s + (1 − s) × (1 − (1 − CPR)^(1/12))</dd>
+     <dt>Waiting discount</dt><dd>v = 1 / (1 + SOFR/12)^delay</dd>
+     <dt>Carry from holding (whole months)</dt><dd>c/12×100 − P₁×r/12 − λ_d×(P₁ − 100) − (c/12×100 + 100λ_d)×(1 − v)</dd>
+     <dt>Carry (actual dates)</dt><dd>c/12×100 − a₁ + (1 − λ_d)a₂ − (P₁ + a₁)×r×n/360 − λ_d×(P₁ − 100) − (c/12×100 + 100λ_d)×(1 − 1/(1 + r×d/360))</dd>
+     <dt>Accrued interest</dt><dd>a = c×100 × (day of settlement − 1)/360, 30/360 from the 1st</dd>
+     <dt>Income from rolling</dt><dd>drop × (1 − λ_d)</dd>
+     <dt>Break-even drop at rate f</dt><dd>carry at f and paydown λ, ÷ (1 − λ)</dd>
+     <dt>Implied financing rate</dt><dd>the f at which the break-even drop equals the quoted drop (whole months: 12 × [((1 − λ_m)×P₂ + (c/12×100 + 100λ_m)×v) / P₁ − 1])</dd>
+     <dt>Specialness</dt><dd>SOFR − implied financing</dd>
+     <dt>Advantage, bp a year</dt><dd>(roll − carry) / P₁ × 360/n × 10,000 (whole months: × 12)</dd>
+     <dt>Break-even specialness</dt><dd>specialness − advantage (bp)</dd>
+     <dt>Specialness path</dt><dd>s_t = LR + (s₁ − LR) × max(0, 1 − (t − 1)/fade)</dd>
+     <dt>Horizon break-even</dt><dd>s̄ − 10,000 × Σ advantage / (Σ market value / 12)</dd>
+    </dl>
+    <div class="note" style="margin-top:8px">λ_m: paydown at the market speed. λ_d: at the speed of the pools we would receive. r: our funding rate. P₁, P₂: front and back-month prices. n: days between the two settlement dates. d: days from the back settlement to the 25th, when the month's coupon and principal are paid. a₁, a₂: accrued interest at the front and back settlement. With actual dates, the waiting discount and financing use the rate being tested (our funding, SOFR, or the implied rate).</div></div>
+   <div><div class="lbl" style="margin-bottom:8px">Simplifications</div>
+    <ul class="notes">
+     <li><b>Actual settlement dates</b> (the default) follow the market's convention: invoice prices include 30/360 accrued interest, financing runs actual/360 between the two settlement dates, and the month's coupon and principal arrive on the 25th. The holder earns coupon for the 30/360 days between the settlement dates but pays financing for the actual days, which is why the same drop means different things in a 28-day and a 33-day period.</li>
+     <li><b>Whole months</b> reproduce the worksheet: one month is one-twelfth of a year, settlement at month-end, no accrued interest, and the payment delay discounted at SOFR. Use it to check against the worksheet; it can misread specialness by 15 to 30 bp a year.</li>
+     <li>Settlement dates come from SIFMA's published calendar to December 2027 and are estimated after that (see the calendar card). Holidays for estimates and pay dates use the usual US bond-market list.</li>
+     <li>Price changes are left out of the carry comparison: a rolled TBA and a delivered pool of the same coupon move together. The reported view shows the price move only on the rolled position, because delivered pools held at amortized cost do not report it.</li>
+     <li>Break-even specialness is approximate to a few tenths of a bp: drop income is very nearly linear in the financing rate.</li>
+     <li>The delivered position is funded entirely by debt at our funding rate; equity and capital charges are not included.</li>
+     <li>Specialness beyond the quoted month is an assumption (the path above), the same whatever rates do. It is not forecast.</li>
+     <li>No fails, partial deliveries or coupon swaps. One quote per position.</li>
+    </ul></div>
+  </div>
+ </section>
+</main>
+
+<script id="engine">
+// ---------------------------------------------------------------------------------------------------------------- engine
+// Pure functions: no page access. Inputs in display units (coupon, SOFR, CPR and scheduled principal in %, spread in bp,
+// price per 100, drop in 32nds, face in $mm, dates as YYYY-MM-DD). Two conventions:
+//   whole months (m.dates = 'grid'): the worksheet roll_vs_delivery_illustration.xlsx, formula for formula;
+//   actual settlement dates (m.dates = 'actual'): invoice prices with 30/360 accrued interest,
+//   financing on actual/360 days between the two settlement dates, coupon and principal paid on the 25th.
+const ENGINE = (() => {
+  // ---- dates: strings YYYY-MM-DD, UTC arithmetic
+  const p2 = n => String(n).padStart(2, '0');
+  const T = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const addDays = (s, k) => iso(T(s) + k * 864e5);
+  const days = (a, b) => Math.round((T(b) - T(a)) / 864e5);
+  const ymOf = s => s.slice(0, 7);
+  const ymAdd = (ym, k) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + (m - 1) + k; return `${Math.floor(t / 12)}-${p2(t % 12 + 1)}`; };
+  const dow = s => new Date(T(s)).getUTCDay();
+  const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+  function nthDow(y, m, wd, n){              // n-th weekday wd (0 = Sunday) of the month; n = -1 for the last one
+    const ym = `${y}-${p2(m)}`;
+    if (n > 0) return `${ym}-${p2(1 + (wd - dow(`${ym}-01`) + 7) % 7 + 7 * (n - 1))}`;
+    const L = lastDay(ym); return `${ym}-${p2(L - (dow(`${ym}-${p2(L)}`) - wd + 7) % 7)}`;
+  }
+  function easter(y){ const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+    g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7,
+    m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = (h + l - 7 * m + 114) % 31 + 1; return `${y}-${p2(mo)}-${p2(da)}`; }
+  const observed = s => { const w = dow(s); return w === 6 ? addDays(s, -1) : w === 0 ? addDays(s, 1) : s; };
+  const HOL = {};
+  function holidays(y){              // US bond-market holidays (SIFMA's usual list), Saturday -> Friday, Sunday -> Monday
+    return HOL[y] || (HOL[y] = new Set([observed(`${y}-01-01`), nthDow(y, 1, 1, 3), nthDow(y, 2, 1, 3), addDays(easter(y), -2), nthDow(y, 5, 1, -1),
+      observed(`${y}-06-19`), observed(`${y}-07-04`), nthDow(y, 9, 1, 1), nthDow(y, 10, 1, 2), observed(`${y}-11-11`), nthDow(y, 11, 4, 4), observed(`${y}-12-25`)])); }
+  const isBiz = s => { const w = dow(s), y = +s.slice(0, 4); return w !== 0 && w !== 6 && !holidays(y).has(s) && !holidays(y + 1).has(s); };
+  const nextBiz = s => { while (!isBiz(s)) s = addDays(s, 1); return s; };
+  const addBiz = (s, k) => { const st = k < 0 ? -1 : 1; let n = Math.abs(k); while (n){ s = addDays(s, st); if (isBiz(s)) n--; } return s; };
+  // settlement and 48-hour notification dates of class cls in month ym; cal = {ym: {src, A: {settle, notify}, ...}}.
+  // Not in the calendar: the same day of the month as the latest year that has it, moved to the next business day.
+  const FALLBACK_DAY = {A: 13, B: 16, C: 20, D: 23};
+  function settle(cal, cls, ym){
+    const r = cal && cal[ym] && cal[ym][cls];
+    if (r && r.settle) return {settle: r.settle, notify: r.notify || addBiz(r.settle, -2), src: cal[ym].src || 'calendar'};
+    let day = FALLBACK_DAY[cls] || 13, from = null;
+    for (let k = 12; k <= 60 && !from; k += 12){ const q = cal && cal[ymAdd(ym, -k)] && cal[ymAdd(ym, -k)][cls]; if (q && q.settle){ day = +q.settle.slice(8, 10); from = ymAdd(ym, -k); } }
+    const s = nextBiz(`${ym}-${p2(Math.min(day, lastDay(ym)))}`);
+    return {settle: s, notify: addBiz(s, -2), src: 'estimate', from};
+  }
+  const payDate = (ym, day) => nextBiz(`${ym}-${p2(Math.min(day || 25, lastDay(ym)))}`);
+  // the roll periods behind months 1..N: front settlement -> back settlement, and the pay date after the back settlement
+  function periods(p, m, N){
+    if (m.dates !== 'actual') return Array(N).fill(null);
+    const cls = (m.classOf || {})[p.product] || 'A', cal = m.cal || {};
+    let ym = p.t1 ? ymOf(p.t1) : ymOf(m.asOf);
+    if (!p.t1) for (let k = 0; k < 3 && settle(cal, cls, ym).notify < m.asOf; k++) ym = ymAdd(ym, 1);   // first month still open to decide
+    const out = [];
+    for (let t = 0; t < N; t++){
+      const a = settle(cal, cls, ymAdd(ym, t)), b = settle(cal, cls, ymAdd(ym, t + 1));
+      const t1 = t === 0 ? (p.t1 || a.settle) : out[t - 1].t2, t2 = t === 0 && p.t2 ? p.t2 : b.settle, pay = payDate(ymOf(t2), (m.payDays || {})[p.product] || m.payDay || 25);
+      const src = t === 0 && (p.t1 || p.t2) ? 'entered' : [a, b].some(x => x.src === 'estimate') ? 'estimate' : a.src;
+      out.push({t1, t2, pay, n: days(t1, t2), dd: days(t2, pay), notify: t === 0 && p.t1 ? addBiz(p.t1, -2) : a.notify, cls, src,
+                payDay: (m.payDays || {})[p.product] || m.payDay || 25});
+    }
+    return out;
+  }
+
+  // ---- the roll economics
+  const lam = (cprPct, schedPct) => { const s = schedPct / 100; return s + (1 - s) * (1 - Math.pow(1 - cprPct / 100, 1 / 12)); };
+  function setup(p, m, sofrPct){
+    const sofr = (sofrPct == null ? m.sofr : sofrPct) / 100, c = p.coupon / 100;
+    return {c, C: c / 12 * 100, P1: p.price, d32: p.drop, face: p.face * 1e6, sofr, own: sofr + m.spread / 1e4,
+            v: 1 / Math.pow(1 + sofr / 12, m.delay), lm: lam(p.cprMkt, p.sched), ld: lam(p.cprDel, p.sched)};
+  }
+  const accrued = (cpnPct, s) => cpnPct * (Math.min(+s.slice(8, 10), 30) - 1) / 360;      // 30/360 from the 1st, price points
+  // carry(f, l): one period of holding the pools financed at f with paydown share l, per 100 face, by line;
+  // D(f, l) = carry / (1 - l) is the break-even drop; impl(drop, l) the financing rate at which the drop breaks even
+  function conv(S, per){
+    if (!per){
+      const carry = (f, l) => { const coupon = S.C, fin = -S.P1 * f / 12, loss = -l * (S.P1 - 100), wait = -(S.C + 100 * l) * (1 - S.v);
+        return {coupon, accr: 0, fin, loss, wait, total: coupon + fin + loss + wait}; };
+      return {actual: false, ann: 12, carry, D: (f, l) => carry(f, l).total / (1 - l), disc: () => S.v, per: null,
+              impl: (drop, l) => 12 * (((1 - l) * (S.P1 - drop) + (S.C + 100 * l) * S.v) / S.P1 - 1)};
+    }
+    const a1 = accrued(S.c * 100, per.t1), a2 = accrued(S.c * 100, per.t2), n = per.n, dd = per.dd, disc = f => 1 / (1 + f * dd / 360);
+    const carry = (f, l) => { const coupon = S.C, accr = -a1 + (1 - l) * a2, fin = -(S.P1 + a1) * f * n / 360, loss = -l * (S.P1 - 100),
+      wait = -(S.C + 100 * l) * (1 - disc(f)); return {coupon, accr, fin, loss, wait, total: coupon + accr + fin + loss + wait}; };
+    const D = (f, l) => carry(f, l).total / (1 - l);
+    const impl = (drop, l) => { let lo = -0.5, hi = 1; for (let i = 0; i < 100; i++){ const mid = (lo + hi) / 2; if (D(mid, l) > drop) lo = mid; else hi = mid; } return (lo + hi) / 2; };
+    return {actual: true, ann: 360 / n, carry, D, impl, disc, a1, a2, n, dd, per};
+  }
+
+  // one period, every line of the worksheet's first sheet (per = undefined: the position's front period)
+  function month(p, m, per){
+    const S = setup(p, m), K = conv(S, per === undefined ? periods(p, m, 1)[0] : per);
+    const drop = S.d32 / 32, back = S.P1 - drop, H = K.carry(S.own, S.ld), roll = drop * (1 - S.ld), adv = roll - H.total;
+    const advBp = adv / S.P1 * K.ann * 1e4, fImp = K.impl(drop, S.lm), spec = (S.sofr - fImp) * 1e4;
+    const Dsl = K.D(S.sofr, S.lm), Dol = K.D(S.own, S.lm), Dod = K.D(S.own, S.ld);
+    return {S, K, per: K.per, drop, back, coupon: H.coupon, accr: H.accr, fin: H.fin, loss: H.loss, wait: H.wait, carry: H.total, roll, adv,
+            adv32: adv * 32, advBp, beSofr32: Dsl * 32, beOwn32: Dod * 32, fImp, spec, vsOwn: (S.own - fImp) * 1e4, beSpec: spec - advBp,
+            parts: {spec: (1 - S.ld) * (drop - Dsl), fund: (1 - S.ld) * (Dsl - Dol), pool: (1 - S.ld) * (Dol - Dod)}, usd: x => x / 100 * S.face};
+  }
+
+  // month by month (the worksheet's third sheet); month 1 specialness = the quote's; sofrPath = months 2.. (optional)
+  function schedule(p, m){
+    const N = m.horizon, P = periods(p, m, N), s0 = month(p, m, P[0]).spec, path = m.sofrPathArr || [], rows = [];
+    let face = p.face * 1e6, cum = 0;
+    for (let t = 1; t <= N; t++){
+      const sofrPct = t === 1 || !path.length ? m.sofr : path[Math.min(t - 2, path.length - 1)];
+      const S = setup(p, m, sofrPct), K = conv(S, P[t - 1]), s = m.fade <= 0 ? m.lr : m.lr + (s0 - m.lr) * Math.max(0, 1 - (t - 1) / m.fade);
+      const f = S.sofr - s / 1e4, d32 = K.D(f, S.lm) * 32, H = K.carry(S.own, S.ld), k = face / 100, prin = face * S.ld;
+      const carry = H.total * k, rollInc = face * (1 - S.ld) * d32 / 32 / 100, adv = rollInc - carry, kk = face * (1 - S.ld) / 100, mv = face * S.P1 / 100;
+      cum += adv;
+      rows.push({t, per: P[t - 1], face, faceEnd: face - prin, spec: s, sofr: S.sofr, f, own: S.own, d32, coupon: H.coupon * k, accr: H.accr * k, prin,
+        fin: H.fin * k, loss: H.loss * k, wait: H.wait * k, carry, rollInc, adv, cum, mv, yrs: 1 / K.ann, a1: (K.a1 || 0) * k,
+        debtBegin: mv, debtEnd: (face - prin) * S.P1 / 100, px: face * (m.pxMove || 0) / 32 / 100,
+        parts: {spec: kk * (K.D(f, S.lm) - K.D(S.sofr, S.lm)), fund: kk * (K.D(S.sofr, S.lm) - K.D(S.own, S.lm)), pool: kk * (K.D(S.own, S.lm) - K.D(S.own, S.ld))}});
+      face -= prin;
+    }
+    const w = rows.reduce((a, r) => a + r.mv * r.yrs, 0), sAvg = rows.reduce((a, r) => a + r.mv * r.yrs * r.spec, 0) / w, sBE = sAvg - 1e4 * cum / w;
+    return {rows, cum, sAvg, sBE, margin: sAvg - sBE, base: w};
+  }
+
+  // the worksheet's second sheet: advantage (32nds a period) and implied financing across drop and CPR (same CPR both ways)
+  function sensDropCpr(p, m, drops, cprs){
+    const S = setup(p, m), K = conv(S, periods(p, m, 1)[0]);
+    return drops.map(d => cprs.map(cpr => { const l = lam(cpr, p.sched), hold = K.carry(S.own, l).total;
+      return {adv32: (d / 32 * (1 - l) - hold) * 32, fImp: K.impl(d / 32, l)}; }));
+  }
+  // the mockup's grid: advantage (bp a year) across specialness and delivered speed / market speed
+  function sensSpecSpeed(p, m, specs, mults){
+    const S = setup(p, m), K = conv(S, periods(p, m, 1)[0]);
+    return mults.map(u => { const ld = lam(Math.min(99.9, p.cprMkt * u), p.sched);
+      return specs.map(s => (K.D(S.sofr - s / 1e4, S.lm) * (1 - ld) - K.carry(S.own, ld).total) / S.P1 * K.ann * 1e4); });
+  }
+  return {lam, setup, conv, accrued, month, schedule, sensDropCpr, sensSpecSpeed, periods,
+          dates: {days, addDays, ymAdd, ymOf, isBiz, nextBiz, addBiz, holidays, easter, settle, payDate}};
+})();
+if (typeof module !== 'undefined') module.exports = ENGINE;
+</script>
+
+<script>
+// ---------------------------------------------------------------------------------------------------------------- page
+const $ = id => document.getElementById(id);
+const MI = '−';
+const fx = (v, d = 2) => (v == null || !isFinite(v)) ? '—' : (v < 0 && Math.abs(v) >= 0.5 * Math.pow(10, -d) ? MI : '') + Math.abs(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const sg = (v, d = 1) => (v == null || !isFinite(v)) ? '—' : (v >= 0.5 * Math.pow(10, -d) ? '+' : '') + fx(v, d);
+const usd = v => (v == null || !isFinite(v)) ? '—' : (v <= -0.5 ? MI : '') + '$' + Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: 0});
+const usdS = v => { if (v == null || !isFinite(v)) return '—'; const a = Math.abs(v), s = v < 0 ? MI : '';
+  return a >= 1e9 ? s + '$' + (a / 1e9).toFixed(1) + 'bn' : a >= 1e6 ? s + '$' + (a / 1e6).toFixed(a >= 1e8 ? 0 : 1) + 'm' : a >= 1e3 ? s + '$' + (a / 1e3).toFixed(0) + 'k' : s + '$' + a.toFixed(0); };
+const pc = (dec, d = 3) => fx(dec * 100, d) + '%';
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const cls = v => v > 1e-9 ? 'up' : v < -1e-9 ? 'dn' : '';
+
+// ---------------------------------------------------------------- parsing
+const parseNum = s => { s = String(s == null ? '' : s).replace(/,/g, '').replace(/−/g, '-').trim(); return s === '' ? NaN : Number(s); };
+function parsePrice(s){ s = String(s == null ? '' : s).trim();
+  const m = s.match(/^(\d+)-(\d{1,2})(\+|[0-7])?$/);             // 100-16, 100-16+, 100-162 (eighths of a 32nd)
+  if (m){ const t = +m[2]; if (t >= 32) return NaN; return +m[1] + (t + (m[3] === '+' ? 0.5 : m[3] ? +m[3] / 8 : 0)) / 32; }
+  return parseNum(s); }
+function parseDrop(s){ s = String(s == null ? '' : s).trim().replace(/−/g, '-');
+  const m = s.match(/^(-?\d+(?:\.\d+)?)\+$/); if (m){ const v = +m[1]; return v < 0 || m[1].startsWith('-') ? v - 0.5 : v + 0.5; }
+  return parseNum(s); }
+const parseList = s => String(s || '').split(/[,\s;]+/).filter(Boolean).map(x => parseDrop(x));
+
+// ---------------------------------------------------------------- state (raw text as typed; parsed on every calculation)
+const SCHED = {'30Y': '0.10', '20Y': '0.22', '15Y': '0.36'};
+const EXAMPLE = {
+  asOf: '2026-12-10',
+  market: {sofr: '4.30', spread: '-5', delay: '1', threshold: '0', lr: '0', fade: '6', horizon: '12', sofrPath: '', pxMove: '0', dates: 'actual'},
+  classOf: {'30Y': 'A', '20Y': 'B', '15Y': 'B'},
+  payDay: {'30Y': '25', '20Y': '25', '15Y': '25'},
+  calImport: {},
+  sofrSrc: {kind: 'example'},
+  positions: [
+    {id: 1, product: '30Y', coupon: '5.5', face: '100', price: '100.50', drop: '3.25', cprMkt: '8', cprDel: '8', sched: '0.10', src: 'example'},
+    {id: 2, product: '30Y', coupon: '5.0', face: '250', price: '98.25', drop: '2.75', cprMkt: '6', cprDel: '6.5', sched: '0.10', src: 'example'},
+    {id: 3, product: '30Y', coupon: '6.0', face: '150', price: '101.75', drop: '3.625', cprMkt: '12', cprDel: '14', sched: '0.09', src: 'example'},
+    {id: 4, product: '20Y', coupon: '5.5', face: '50', price: '100.375', drop: '2+', cprMkt: '8', cprDel: '8', sched: '0.22', src: 'example'},
+    {id: 5, product: '15Y', coupon: '5.0', face: '75', price: '100-08', drop: '1.75', cprMkt: '9', cprDel: '9', sched: '0.36', src: 'example'}],
+  sel: 1,
+  view: {cmp: 'carry', cf: 'deliver', sa: 'adv'},
+  sens: {drops: '1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5', cprs: '4, 6, 8, 12, 20, 30', specs: '-20, -10, 0, 10, 20, 30, 40', mults: '0.5, 0.75, 1, 1.5, 2'},
+  feeds: {
+    sofr: {url: 'https://markets.newyorkfed.org/api/rates/secured/sofr/last/1.json', valuePath: 'refRates.0.percentRate', datePath: 'refRates.0.effectiveDate', last: null},
+    sofrPath: {url: '', valuePath: '', datePath: '', last: null},
+    quotes: {url: '', valuePath: '', datePath: '', last: null},
+    calendar: {url: '', valuePath: '', datePath: '', last: null}},
+  feedAuto: false
+};
+EXAMPLE.positions.forEach(r => { r.t1 = ''; r.t2 = ''; });
+const KEY = 'roll-or-deliver.v1';
+const clone = o => JSON.parse(JSON.stringify(o));
+// fill anything an older saved state does not have
+const fillDefaults = o => { const d = clone(EXAMPLE); o = Object.assign(d, o);
+  o.market = Object.assign(clone(EXAMPLE.market), o.market); o.feeds = Object.assign(clone(EXAMPLE.feeds), o.feeds);
+  o.classOf = Object.assign(clone(EXAMPLE.classOf), o.classOf); o.view = Object.assign(clone(EXAMPLE.view), o.view); o.sens = Object.assign(clone(EXAMPLE.sens), o.sens);
+  o.payDay = Object.assign(clone(EXAMPLE.payDay), o.payDay); o.calImport = o.calImport || {}; o.positions.forEach(r => { r.t1 = r.t1 || ''; r.t2 = r.t2 || ''; }); return o; };
+let ST = (() => { try { const s = localStorage.getItem(KEY); if (s){ const o = JSON.parse(s); if (o && o.market && Array.isArray(o.positions)) return fillDefaults(o); } } catch (e) {} return clone(EXAMPLE); })();
+
+// SIFMA "MBS Notification and Settlement Dates", published January 29, 2026 (sifma.org), January 2026 to December 2027
+const SIFMA_CAL = `settlement_month,date_type,class_a,class_b,class_c,class_d
+2026-01,notification,2026-01-12,2026-01-15,2026-01-20,2026-01-23
+2026-01,settlement,2026-01-14,2026-01-20,2026-01-22,2026-01-27
+2026-02,notification,2026-02-10,2026-02-12,2026-02-17,2026-02-20
+2026-02,settlement,2026-02-12,2026-02-17,2026-02-19,2026-02-24
+2026-03,notification,2026-03-10,2026-03-13,2026-03-17,2026-03-19
+2026-03,settlement,2026-03-12,2026-03-17,2026-03-19,2026-03-23
+2026-04,notification,2026-04-09,2026-04-14,2026-04-17,2026-04-21
+2026-04,settlement,2026-04-13,2026-04-16,2026-04-21,2026-04-23
+2026-05,notification,2026-05-11,2026-05-14,2026-05-18,2026-05-21
+2026-05,settlement,2026-05-13,2026-05-18,2026-05-20,2026-05-26
+2026-06,notification,2026-06-09,2026-06-12,2026-06-17,2026-06-22
+2026-06,settlement,2026-06-11,2026-06-16,2026-06-22,2026-06-24
+2026-07,notification,2026-07-09,2026-07-14,2026-07-16,2026-07-21
+2026-07,settlement,2026-07-13,2026-07-16,2026-07-20,2026-07-23
+2026-08,notification,2026-08-11,2026-08-14,2026-08-18,2026-08-21
+2026-08,settlement,2026-08-13,2026-08-18,2026-08-20,2026-08-25
+2026-09,notification,2026-09-10,2026-09-15,2026-09-17,2026-09-22
+2026-09,settlement,2026-09-14,2026-09-17,2026-09-21,2026-09-24
+2026-10,notification,2026-10-08,2026-10-13,2026-10-16,2026-10-20
+2026-10,settlement,2026-10-13,2026-10-15,2026-10-20,2026-10-22
+2026-11,notification,2026-11-09,2026-11-13,2026-11-17,2026-11-20
+2026-11,settlement,2026-11-12,2026-11-17,2026-11-19,2026-11-24
+2026-12,notification,2026-12-08,2026-12-11,2026-12-15,2026-12-18
+2026-12,settlement,2026-12-10,2026-12-15,2026-12-17,2026-12-22
+2027-01,notification,2027-01-12,2027-01-14,2027-01-19,2027-01-21
+2027-01,settlement,2027-01-14,2027-01-19,2027-01-21,2027-01-25
+2027-02,notification,2027-02-09,2027-02-11,2027-02-16,2027-02-19
+2027-02,settlement,2027-02-11,2027-02-16,2027-02-18,2027-02-23
+2027-03,notification,2027-03-09,2027-03-11,2027-03-16,2027-03-19
+2027-03,settlement,2027-03-11,2027-03-15,2027-03-18,2027-03-23
+2027-04,notification,2027-04-09,2027-04-13,2027-04-16,2027-04-20
+2027-04,settlement,2027-04-13,2027-04-15,2027-04-20,2027-04-22
+2027-05,notification,2027-05-11,2027-05-13,2027-05-17,2027-05-20
+2027-05,settlement,2027-05-13,2027-05-17,2027-05-19,2027-05-24
+2027-06,notification,2027-06-10,2027-06-14,2027-06-16,2027-06-21
+2027-06,settlement,2027-06-14,2027-06-16,2027-06-21,2027-06-23
+2027-07,notification,2027-07-12,2027-07-15,2027-07-19,2027-07-20
+2027-07,settlement,2027-07-14,2027-07-19,2027-07-21,2027-07-22
+2027-08,notification,2027-08-10,2027-08-13,2027-08-17,2027-08-19
+2027-08,settlement,2027-08-12,2027-08-17,2027-08-19,2027-08-23
+2027-09,notification,2027-09-10,2027-09-14,2027-09-17,2027-09-21
+2027-09,settlement,2027-09-14,2027-09-16,2027-09-21,2027-09-23
+2027-10,notification,2027-10-12,2027-10-14,2027-10-19,2027-10-21
+2027-10,settlement,2027-10-14,2027-10-18,2027-10-21,2027-10-25
+2027-11,notification,2027-11-10,2027-11-15,2027-11-18,2027-11-19
+2027-11,settlement,2027-11-15,2027-11-17,2027-11-22,2027-11-23
+2027-12,notification,2027-12-09,2027-12-14,2027-12-16,2027-12-20
+2027-12,settlement,2027-12-13,2027-12-16,2027-12-20,2027-12-22`;
+const isoDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+// calendar CSV (SIFMA layout) -> {ym: {src, A: {settle, notify}, B: ..., C: ..., D: ...}}; problems listed, bad rows skipped
+function parseCal(text, src){
+  const out = {}, bad = [], rows = quotesFromCsv(text);
+  rows.forEach((o, i) => { const ym = String(o.settlement_month || '').trim(), ty = String(o.date_type || '').trim().toLowerCase();
+    if (!/^\d{4}-\d{2}$/.test(ym) || !['settlement', 'notification'].includes(ty)){ bad.push(i + 2); return; }
+    const e = out[ym] = out[ym] || {src};
+    [['A', 'class_a'], ['B', 'class_b'], ['C', 'class_c'], ['D', 'class_d']].forEach(([k, col]) => { const v = String(o[col] || '').trim();
+      if (!v) return; if (!isoDate(v)){ bad.push(i + 2); return; } (e[k] = e[k] || {})[ty === 'settlement' ? 'settle' : 'notify'] = v; }); });
+  return {cal: out, bad: [...new Set(bad)]};
+}
+let SIFMA = null;
+const calendar = () => { SIFMA = SIFMA || parseCal(SIFMA_CAL, 'SIFMA').cal; const c = {};
+  for (const ym in SIFMA) c[ym] = clone(SIFMA[ym]);
+  for (const ym in ST.calImport) c[ym] = Object.assign(c[ym] || {}, clone(ST.calImport[ym]));
+  return c; };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fd = (s, yr) => s ? `${MON[+s.slice(5, 7) - 1]} ${+s.slice(8, 10)}${yr ? ', ' + s.slice(0, 4) : ''}` : '—';
+const fym = ym => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const ordinal = n => !Number.isInteger(n) ? '—' : n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
+
+// ---------------------------------------------------------------- validation
+const MF = {sofr: [-1, 20, 'SOFR'], spread: [-500, 500, 'Debt spread'], delay: [0, 3, 'Payment delay', 1], threshold: [-100, 100, 'Roll threshold'],
+  lr: [-200, 300, 'Long-run specialness'], fade: [0, 60, 'Months to fade', 1], horizon: [1, 36, 'Horizon', 1], pxMove: [-64, 64, 'Price move']};
+const PF = {coupon: [0.5, 12, 'coupon'], face: [0.001, 1e6, 'face'], price: [50, 150, 'price'], drop: [-64, 64, 'drop'],
+  cprMkt: [0, 99.9, 'market speed'], cprDel: [0, 99.9, 'delivered speed'], sched: [0, 5, 'scheduled principal']};
+function check(v, [lo, hi, , int]){ return isFinite(v) && v >= lo && v <= hi && (!int || Number.isInteger(v)); }
+function market(){
+  const m = {}, bad = {};
+  for (const k in MF){ const v = k === 'pxMove' ? parseDrop(ST.market[k]) : parseNum(ST.market[k]); m[k] = v; if (!check(v, MF[k])) bad[k] = `${MF[k][2]} must be between ${MF[k][0]} and ${MF[k][1]}${MF[k][3] ? ', whole number' : ''}.`; }
+  const path = parseList(ST.market.sofrPath);
+  if (path.some(x => !isFinite(x) || x < -1 || x > 20)) bad.sofrPath = 'SOFR path: numbers between −1 and 20, separated by commas.';
+  m.sofrPathArr = path.filter(isFinite);
+  m.dates = ST.market.dates === 'grid' ? 'grid' : 'actual';
+  m.asOf = isoDate(ST.asOf || '') ? ST.asOf : today();
+  m.cal = calendar(); m.classOf = ST.classOf;
+  m.payDays = {}; for (const pr in ST.payDay){ const v = parseNum(ST.payDay[pr]); m.payDays[pr] = v;
+    if (!(Number.isInteger(v) && v >= 1 && v <= 31)) bad['pay' + pr] = `${pr} pay day must be a whole number from 1 to 31.`; }
+  // each convention ignores the other's input: the delay with actual dates, the pay days with whole months
+  if (m.dates === 'actual') delete bad.delay; else for (const k in bad) if (k.startsWith('pay')) delete bad[k];
+  return {m, bad};
+}
+function position(r){
+  const p = {id: r.id, product: r.product}, bad = {};
+  for (const k in PF){ const v = k === 'price' ? parsePrice(r[k]) : k === 'drop' ? parseDrop(r[k]) : parseNum(r[k]); p[k] = v; if (!check(v, PF[k])) bad[k] = `${PF[k][2]} must be between ${PF[k][0]} and ${PF[k][1]}`; }
+  ['t1', 't2'].forEach(k => { const s = String(r[k] || '').trim(); p[k] = null;
+    if (s){ if (isoDate(s)) p[k] = s; else bad[k] = `${k === 't1' ? 'front' : 'back'} settlement date must be a real date written YYYY-MM-DD`; } });
+  return {p, bad};
+}
+const posName = r => `UMBS ${r.product} ${r.coupon}`;
+
+// ---------------------------------------------------------------- inputs: market fields and the positions table
+function bindMarket(){
+  document.querySelectorAll('[data-m]').forEach(el => { el.value = ST.market[el.dataset.m] ?? '';
+    el.addEventListener('input', () => { ST.market[el.dataset.m] = el.value; if (el.dataset.m === 'sofr') ST.sofrSrc = {kind: 'manual'}; save(); calc(); }); });
+  $('asOf').value = ST.asOf || ''; $('asOf').addEventListener('input', e => { ST.asOf = e.target.value; save(); calc(); });
+}
+function renderPositions(){
+  const cell = (r, k, w, lab) => `<td><input type="text"${['coupon', 'face', 'cprMkt', 'cprDel', 'sched'].includes(k) ? ' inputmode="decimal"' : ''} data-k="${k}" value="${esc(r[k])}" style="width:${w}px" aria-label="${lab} for ${esc(posName(r))}"></td>`;
+  $('posBody').innerHTML = ST.positions.map(r => `<tr data-id="${r.id}">
+    <td class="l"><input type="radio" name="sel" ${r.id === ST.sel ? 'checked' : ''} aria-label="Show workings for ${esc(posName(r))}"></td>
+    <td class="l"><select data-k="product" aria-label="Product">${['30Y', '20Y', '15Y'].map(x => `<option ${x === r.product ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+    ${cell(r, 'coupon', 64, 'Coupon')}${cell(r, 'face', 80, 'Face')}${cell(r, 'price', 86, 'Front-month price')}${cell(r, 'drop', 70, 'Quoted drop')}
+    ${cell(r, 'cprMkt', 64, 'Market speed')}${cell(r, 'cprDel', 64, 'Delivered speed')}${cell(r, 'sched', 64, 'Scheduled principal')}
+    ${cell(r, 't1', 104, 'Front settlement date')}${cell(r, 't2', 104, 'Back settlement date')}
+    <td class="l"><span class="natag ${r.src === 'feed' ? 'feed' : r.src === 'example' ? 'ex' : ''}">${esc(r.src || 'manual')}</span></td>
+    <td><button class="tb" type="button" data-del aria-label="Remove ${esc(posName(r))}">Remove</button></td></tr>`).join('');
+}
+function wirePositions(){
+  const body = $('posBody'), row = el => ST.positions.find(r => r.id === +el.closest('tr').dataset.id);
+  body.addEventListener('input', e => { const r = row(e.target), k = e.target.dataset.k; if (!r) return;
+    if (e.target.type === 'radio'){ ST.sel = r.id; save(); calc(); return; }
+    if (!k) return;
+    r[k] = e.target.value; r.src = 'manual';
+    if (k === 'product'){ r.sched = SCHED[r.product]; e.target.closest('tr').querySelector('[data-k=sched]').value = r.sched; }
+    const tag = e.target.closest('tr').querySelector('.natag'); tag.className = 'natag'; tag.textContent = 'manual';
+    save(); calc(); });
+  body.addEventListener('change', e => { if (e.target.type === 'radio'){ const r = row(e.target); ST.sel = r.id; save(); calc(); } });
+  body.addEventListener('click', e => { if (!e.target.matches('[data-del]')) return; const r = row(e.target);
+    if (ST.positions.length <= 1) { toast('Keep at least one position.'); return; }
+    ST.positions = ST.positions.filter(x => x !== r); if (ST.sel === r.id) ST.sel = ST.positions[0].id; save(); renderPositions(); calc(); });
+  $('bAdd').addEventListener('click', () => { const base = ST.positions.find(r => r.id === ST.sel) || ST.positions[0];
+    const id = Math.max(0, ...ST.positions.map(r => r.id)) + 1; ST.positions.push(Object.assign(clone(base), {id, src: 'manual'})); ST.sel = id; save(); renderPositions(); calc(); });
+}
+
+// ---------------------------------------------------------------- small UI helpers
+function seg(id, items, cur, on){ const e = $(id);
+  e.innerHTML = items.map(([k, l]) => `<button type="button" class="sg${k === cur ? ' on' : ''}" role="radio" aria-checked="${k === cur}" data-k="${k}">${l}</button>`).join('');
+  e.onclick = ev => { const b = ev.target.closest('.sg'); if (b) on(b.dataset.k); }; }
+const tiles = (id, list) => { $(id).innerHTML = list.map(([l, v, s, key]) => `<div class="ptile${key ? ' key' : ''}"><span class="l">${l}</span><span class="v">${v}</span><span class="s">${s || ''}</span></div>`).join(''); };
+let toastT; function toast(msg){ let t = $('toast'); if (!t){ t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status');
+  t.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#15202B;color:#fff;padding:8px 14px;border-radius:6px;font-size:12px;z-index:9;max-width:90vw'; document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3500); }
+function download(name, text, type = 'text/csv'){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+const csv = rows => rows.map(r => r.map(c => { c = c == null ? '' : String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
+function cardCsv(card){ const rows = [];
+  card.querySelectorAll('table').forEach((t, i) => { if (i) rows.push([]);
+    t.querySelectorAll('tr').forEach(tr => rows.push([...tr.children].map(td => { const inp = td.querySelector('select,input:not([type=radio])'); return inp ? inp.value : td.textContent.replace(/\s+/g, ' ').trim(); }))); });
+  const title = card.querySelector('h2').textContent.replace(/CSV|–|Add position|Import quotes CSV|CSV template/g, '').trim();
+  download(title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.csv', csv(rows)); }
+function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), f = r / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+function chart(el, o){            // o: {n, series: [{pts, color, w, dash, bars}], yfmt, h, label}
+  const W = o.W || 680, H = o.h || 220, L = 66, R = 14, T = 12, B = 26;
+  const ys = o.series.flatMap(s => s.pts.map(p => p[1])).concat([0]);
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 1e-9){ hi += 1; lo -= 1; }
+  const step = niceStep((hi - lo) / 5); lo = Math.floor(lo / step + 1e-9) * step; hi = Math.ceil(hi / step - 1e-9) * step;
+  const X = x => L + (W - L - R) * (x - 0.5) / o.n, Y = y => T + (H - T - B) * (hi - y) / (hi - lo);
+  let g = '';
+  for (let v = lo; v <= hi + step / 2; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${Math.abs(v) < step / 2 ? '#9AA4AF' : '#EEF1F4'}"/><text x="${L - 6}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${o.yfmt(Math.abs(v) < step / 2 ? 0 : v)}</text>`;
+  const every = o.n <= 12 ? 1 : o.n <= 24 ? 3 : 6;
+  for (let x = 1; x <= o.n; x++) if (x === 1 || x % every === 0) g += `<text x="${X(x).toFixed(1)}" y="${H - 8}" text-anchor="middle">${x}</text>`;
+  o.series.forEach(s => { if (s.bars){ const bw = Math.max(2, (W - L - R) / o.n * 0.6);
+      s.pts.forEach(([x, y]) => { g += `<rect x="${(X(x) - bw / 2).toFixed(1)}" y="${Math.min(Y(y), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, Math.abs(Y(y) - Y(0))).toFixed(1)}" fill="${typeof s.color === 'function' ? s.color(y) : s.color}"><title>Month ${x}: ${o.yfmt(y)}</title></rect>`; });
+    } else g += `<polyline points="${s.pts.map(([x, y]) => X(x).toFixed(1) + ',' + Y(y).toFixed(1)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round"/>`; });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.label)}">${g}</svg>`;
+}
+const heat = (v, scale) => { const a = Math.min(1, Math.abs(v) / scale); return v >= 0 ? `rgba(31,78,140,${(0.06 + 0.5 * a).toFixed(2)})` : `rgba(217,119,43,${(0.06 + 0.5 * a).toFixed(2)})`; };
+const nearest = (arr, x) => arr.reduce((b, v, i) => Math.abs(v - x) < Math.abs(arr[b] - x) ? i : b, 0);
+
+// ---------------------------------------------------------------- calculate and render everything except the input tables
+function calc(){
+  const {m, bad} = market(), P = ST.positions.map(r => Object.assign(position(r), {r}));
+  const mOk = !Object.keys(bad).filter(k => k !== 'sofrPath').length;
+  P.forEach(x => { x.auto = m.dates === 'actual' && check(m.sofr, MF.sofr) ? ENGINE.periods(Object.assign({}, x.p, {t1: null, t2: null}), m, 1)[0] : null;
+    if (!mOk || Object.keys(x.bad).length || m.dates !== 'actual') return;
+    const per = ENGINE.periods(x.p, m, 1)[0];
+    if (per.n < 15 || per.n > 50) x.bad[x.p.t2 ? 't2' : 't1'] = `back settlement must be 15 to 50 days after the front settlement (now ${per.n} days)`; });
+  seg('mDates', [['actual', 'Actual settlement dates'], ['grid', 'Whole months (matches the worksheet)']], m.dates, k => { ST.market.dates = k; save(); calc(); });
+  $('datesHint').textContent = m.dates === 'actual' ? 'Accrued interest, actual days between settlements, and the day coupon and principal are paid, from the settlement calendar. The market\'s convention.'
+    : 'One month = 1/12 year, settlement at month-end, no accrued interest. Reproduces the worksheet; can misread specialness by 15 to 30 bp.';
+  $('fDelay').hidden = m.dates === 'actual'; $('fPay').hidden = m.dates !== 'actual';
+  const pds = ['30Y', '20Y', '15Y'].map(pr => m.payDays[pr]);
+  $('payShow').textContent = pds.every(d => d === pds[0]) ? `the ${ordinal(pds[0])} of the month, every product` : ['30Y', '20Y', '15Y'].map(pr => `${pr}: ${ordinal(m.payDays[pr])}`).join(' · ');
+
+  document.querySelectorAll('#posBody tr').forEach(tr => { const x = P.find(q => q.r.id === +tr.dataset.id); if (!x) return;
+    ['t1', 't2'].forEach(k => { const el = tr.querySelector(`[data-k=${k}]`); el.disabled = m.dates !== 'actual';
+      el.placeholder = m.dates !== 'actual' ? 'whole months' : x.auto ? x.auto[k] : ''; }); });
+  // flag inputs
+  document.querySelectorAll('[data-m]').forEach(el => { const b = bad[el.dataset.m]; el.classList.toggle('bad', !!b); el.title = b || ''; });
+  document.querySelectorAll('[data-pay]').forEach(el => { const b = bad['pay' + el.dataset.pay]; el.classList.toggle('bad', !!b); el.title = b || ''; });
+  document.querySelectorAll('#posBody tr').forEach(tr => { const x = P.find(q => q.r.id === +tr.dataset.id); if (!x) return;
+    tr.querySelectorAll('input[data-k]').forEach(el => { const b = x.bad[el.dataset.k]; el.classList.toggle('bad', !!b); el.title = b ? `The ${b}.` : ''; }); });
+  const errs = Object.values(bad).concat(P.flatMap(x => Object.values(x.bad).map(b => `${posName(x.r)}: the ${b}.`)));
+  $('errbar').hidden = !errs.length; $('errbar').innerHTML = errs.length ? `<b>${errs.length} input${errs.length > 1 ? 's' : ''} to fix.</b> ` + errs.slice(0, 4).map(esc).join(' ') + (errs.length > 4 ? ' …' : '') : '';
+  $('sofrSrc').innerHTML = ST.sofrSrc.kind === 'feed' ? `<span class="natag feed">feed · ${esc(ST.sofrSrc.date || '')}</span>` : ST.sofrSrc.kind === 'example' ? '<span class="natag ex">example</span>' : '<span class="natag">manual</span>';
+  $('pathHint').textContent = m.sofrPathArr.length ? `${m.sofrPathArr.length} value${m.sofrPathArr.length > 1 ? 's' : ''} read: months 2–${m.sofrPathArr.length + 1}${m.sofrPathArr.length + 1 < m.horizon ? `, then ${fx(m.sofrPathArr[m.sofrPathArr.length - 1], 2)}% to month ${m.horizon}` : ''}. Month 1 uses the SOFR above.`
+    : 'Comma-separated, one per month from month 2; the last value repeats. Month 1 uses the SOFR above, the rate the quotes are measured against.';
+  P.forEach(x => { x.ok = mOk && !Object.keys(x.bad).length; x.M = x.ok ? ENGINE.month(x.p, m) : null; });
+  renderDecision(P, m, mOk);
+  const sel = P.find(x => x.r.id === ST.sel) || P[0];
+  document.querySelectorAll('#posBody tr').forEach(tr => tr.classList.toggle('sel', +tr.dataset.id === sel.r.id));
+  $('banner').hidden = !ST.positions.some(r => r.src === 'example');
+  if (!sel.ok){
+    $('workTitle').textContent = 'Worked calculation'; $('workSub').textContent = `Fix the highlighted inputs for ${posName(sel.r)} to see its workings.`;
+    ['workTiles', 'workBody', 'cmpBody', 'brTiles', 'brBody', 'schBody', 'schChart', 'bsTiles', 'bsChart', 'cfBody', 'saBody', 'sbBody'].forEach(id => { $(id).innerHTML = ''; });
+    renderCal(m, null); return; }
+  const Sch = ENGINE.schedule(sel.p, m);
+  renderWork(sel, m); renderCompare(sel, m, Sch); renderBridge(sel, m, Sch); renderSchedule(sel, m, Sch); renderBalance(sel, Sch); renderCash(sel, Sch);
+  renderSensA(sel, m); renderSensB(sel, m); renderCal(m, sel);
+}
+
+function renderDecision(P, m, mOk){
+  const ok = P.filter(x => x.ok), roll = ok.filter(x => x.M.advBp > m.threshold);
+  const face = ok.reduce((a, x) => a + x.p.face * 1e6, 0), rollFace = roll.reduce((a, x) => a + x.p.face * 1e6, 0);
+  const gain = roll.reduce((a, x) => a + x.M.usd(x.M.adv), 0), mv = ok.reduce((a, x) => a + x.p.face * x.p.price, 0);
+  const wAdv = mv ? ok.reduce((a, x) => a + x.p.face * x.p.price * x.M.advBp, 0) / mv : NaN;
+  tiles('decTiles', [['Positions', `${ok.length} of ${P.length}`, `${usdS(face)} face${ok.length < P.length ? ' · fix the rest to include them' : ''}`],
+    ['Signal: roll', `${roll.length} · ${usdS(rollFace)}`, `advantage above ${fx(m.threshold, 0)} bp`, true],
+    ['Signal: take delivery', `${ok.length - roll.length} · ${usdS(face - rollFace)}`, ''],
+    ['Gain from following the signals', usd(gain), 'over the front roll period, against delivering everything'],
+    ['Average advantage', mv ? sg(wAdv) + ' bp' : '—', 'a year, weighted by market value'],
+    ['SOFR / our funding', mOk ? `${fx(m.sofr, 2)}% / ${fx(m.sofr + m.spread / 100, 2)}%` : '—', `debt spread ${sg(m.spread, 0)} bp`]]
+    .concat(m.dates === 'actual' && ok.length ? [(() => { const nx = ok.map(x => x.M.per.notify).sort()[0];
+      return ['Decide by', fd(nx, 1), `48-hour notification for the front settlement · ${(d => d === 0 ? 'today' : d === 1 ? '1 day from the as-of date' : d + ' days from the as-of date')(Math.max(0, ENGINE.dates.days(m.asOf, nx)))}`, true]; })()] : []));
+  $('decSub').textContent = `As of ${fd(m.asOf, 1)} · front-month roll for each position · ${m.dates === 'actual' ? 'actual settlement dates' : 'whole months (worksheet convention)'} · signal: roll when the advantage is above ${fx(m.threshold, 0)} bp a year`;
+  $('decBody').innerHTML = P.map(x => { const M = x.M, sel = x.r.id === ST.sel;
+    if (!x.ok) return `<tr class="pick${sel ? ' sel' : ''}" data-id="${x.r.id}"><td class="l">${esc(posName(x.r))} · ${esc(x.r.face)}mm</td><td colspan="12" class="l dn">Fix the highlighted inputs.</td></tr>`;
+    const r = M.advBp > m.threshold, per = M.per;
+    return `<tr class="pick${sel ? ' sel' : ''}" data-id="${x.r.id}"><td class="l"><b>${esc(posName(x.r))}</b> · ${usdS(x.p.face * 1e6)}</td>
+      <td class="l">${per ? `${fd(per.t1)} → ${fd(per.t2)} · ${per.n}d${per.src === 'estimate' ? ' <span class="natag ex">est.</span>' : per.src === 'entered' ? ' <span class="natag">entered</span>' : ''}` : '<span class="note">whole month</span>'}</td>
+      <td>${per ? fd(per.notify, 1) : '—'}</td><td>${fx(M.back, 4)}</td><td>${pc(M.fImp)}</td>
+      <td class="${cls(M.spec)}">${sg(M.spec)}</td><td>${fx(M.beSofr32, 2)}</td><td>${fx(M.beOwn32, 2)}</td><td>${sg(M.adv32, 2)}</td>
+      <td class="${cls(M.advBp)}"><b>${sg(M.advBp)}</b></td><td>${usd(M.usd(M.adv))}</td><td>${fx(M.beSpec, 1)}</td>
+      <td><span class="act ${r ? 'roll' : 'del'}">${r ? 'Roll' : 'Take delivery'}</span></td></tr>`; }).join('');
+}
+
+function renderWork(x, m){
+  const M = x.M, S = M.S, K = M.K, per = M.per, A = !!per, D = v => usd(M.usd(v)), f4 = v => fx(v, 4), f6 = v => fx(v, 6);
+  const sgn = v => v < 0 ? '− ' + fx(-v, 4) : '+ ' + fx(v, 4), P = A ? 'period' : 'month';
+  $('workTitle').textContent = `Worked calculation — ${posName(x.r)}, ${usdS(S.face)} face`;
+  $('workSub').textContent = A ? `The worksheet's first sheet, line by line, with actual settlement dates: ${fd(per.t1, 1)} to ${fd(per.t2, 1)}.`
+    : 'The worksheet\'s first sheet, line by line (whole months), for the position picked in the tables above.';
+  const r = M.advBp > m.threshold;
+  tiles('workTiles', [['Decision', r ? 'ROLL' : 'TAKE DELIVERY', `advantage ${sg(M.advBp)} bp a year, threshold ${fx(m.threshold, 0)}`, true],
+    ['Roll advantage', usd(M.usd(M.adv)), `${sg(M.adv32, 3)}/32 this ${P}`], ['Specialness implied', sg(M.spec) + ' bp', `financing ${pc(M.fImp)} against SOFR ${pc(S.sofr, 2)}`],
+    ['Break-even specialness', fx(M.beSpec, 1) + ' bp', 'rolling wins above this']]
+    .concat(A ? [['Decide by', fd(per.notify, 1), `48-hour notification · class ${per.cls}${per.src === 'estimate' ? ' · estimated date' : per.src === 'entered' ? ' · dates entered' : ''}`]] : []));
+  const L = [], sec = t => L.push(`<tr class="sec"><td colspan="5">${t}</td></tr>`);
+  const line = (lab, v, dollars, formula, what, tot) => L.push(`<tr${tot ? ' class="tot"' : ''}><td class="l">${lab}</td><td>${v}</td><td>${dollars || ''}</td><td class="fm">${formula}</td><td class="w">${what}</td></tr>`);
+  const rr = `${pc(S.own, 3)}`, Cn = f4(S.C);
+  sec('1. Inputs');
+  line('Position size (face)', '', usd(S.face), '', 'The TBA position being decided.');
+  line('Coupon', pc(S.c, 3), '', '', 'Annual coupon of the TBA.');
+  line('Front-month price', f4(S.P1), '', `${esc(x.r.price)}`, 'Price for the front settlement, per 100 of face, before accrued interest.');
+  line('Quoted drop (32nds)', fx(S.d32, 3), '', `${esc(x.r.drop)}`, 'Front-month price minus back-month price, as quoted.');
+  line('Market speed / pools we\'d receive', `${fx(x.p.cprMkt, 1)}% / ${fx(x.p.cprDel, 1)}%`, '', '', 'CPR behind the quoted drop, and of the pools delivery would bring in.');
+  line('Scheduled principal, SOFR, debt spread' + (A ? '' : ', delay'), `${fx(x.p.sched, 2)}% · ${pc(S.sofr, 2)} · ${sg(m.spread, 0)} bp${A ? '' : ' · ' + m.delay + 'm'}`, '', '', 'From the position row and the market inputs.');
+  if (A){
+    line('Front settlement → back settlement', `${fd(per.t1, 1)} → ${fd(per.t2, 1)}`, '', `class ${per.cls} · ${per.src === 'estimate' ? 'estimated from the calendar' : per.src === 'entered' ? 'entered on the position' : 'SIFMA calendar'}`, 'The two settlement dates of the roll.');
+    line('Decide by (48-hour notification)', fd(per.notify, 1), '', '', 'Last day to tell the counterparty: after this the front-month trade settles as pools.');
+    line('Coupon and principal paid', fd(per.pay, 1), '', `${ordinal(per.payDay)} of ${MON[+per.t2.slice(5, 7) - 1]}, or the next business day`, 'When the holder receives the settlement month\'s coupon and principal.');
+  }
+  sec('2. Set-up');
+  line('Back-month price', f4(M.back), '', `${f4(S.P1)} − ${fx(S.d32, 3)} ÷ 32`, 'The roller buys the position back at this price.');
+  line('Drop (price points)', f4(M.drop), '', `${fx(S.d32, 3)} ÷ 32`, 'The quoted drop in price points.');
+  line('Our funding rate (r)', pc(S.own, 3), '', `${pc(S.sofr, 2)} ${m.spread < 0 ? '−' : '+'} ${fx(Math.abs(m.spread), 0)} bp`, 'SOFR plus our debt spread.');
+  line('Paydown: market speed (λm)', fx(S.lm * 100, 4) + '%', '', `${fx(x.p.sched, 2)}% + (1 − ${fx(x.p.sched, 2)}%) × (1 − (1 − ${fx(x.p.cprMkt, 1)}%)^(1/12))`, 'Scheduled principal plus one month of prepayments at the market speed.');
+  line('Paydown: pools we receive (λd)', fx(S.ld * 100, 4) + '%', '', `${fx(x.p.sched, 2)}% + (1 − ${fx(x.p.sched, 2)}%) × (1 − (1 − ${fx(x.p.cprDel, 1)}%)^(1/12))`, 'The same at the speed of the pools we would receive.');
+  if (A){
+    line('Days between settlements (n)', String(K.n), '', `${fd(per.t1)} to ${fd(per.t2)}, actual days`, 'Financing runs for these days (actual/360).');
+    line('Accrued interest at front settlement (a₁)', f4(K.a1), '', `${fx(S.c * 100, 3)} × (${Math.min(+per.t1.slice(8), 30)} − 1) ÷ 360`, 'Paid on top of the price when the pools settle (30/360 from the 1st).');
+    line('Accrued interest at back settlement (a₂)', f4(K.a2), '', `${fx(S.c * 100, 3)} × (${Math.min(+per.t2.slice(8), 30)} − 1) ÷ 360`, 'Earned on the pools by the back settlement, paid by the roller when buying back.');
+    line('Days from back settlement to payment (d)', String(K.dd), '', `${fd(per.t2)} to ${fd(per.pay)}`, 'The holder waits this long after the back settlement for the coupon and principal.');
+    line('Discount for waiting, at our funding', fx(K.disc(S.own), 5), '', `1 ÷ (1 + ${rr} × ${K.dd} ÷ 360)`, 'Value at the back settlement of 1 received on the pay date.');
+  } else line('Discount for waiting for the payment (v)', fx(S.v, 5), '', `1 ÷ (1 + ${pc(S.sofr, 2)} ÷ 12)^${m.delay}`, 'Value today of 1 received after the payment delay, at SOFR.');
+  sec(`3. Take delivery: one ${P} of holding the pools`);
+  line(A ? 'Coupon for the settlement month' : 'Coupon earned', f4(M.coupon), D(M.coupon), `${pc(S.c, 3)} ÷ 12 × 100`, A ? 'A full month of coupon, paid to whoever holds the pools at month-end.' : 'One month of coupon on 100 of face.');
+  if (A) line('Accrued interest: paid at front, held at back', f4(M.accr), D(M.accr), `− ${f4(K.a1)} + (1 − ${f6(S.ld)}) × ${f4(K.a2)}`, 'Accrued bought with the pools, less the accrued they have earned by the back settlement. Net, the holder earns coupon for the 30/360 days between the two dates.');
+  line('Financing cost', f4(M.fin), D(M.fin), A ? `− (${f4(S.P1)} + ${f4(K.a1)}) × ${rr} × ${K.n} ÷ 360` : `− ${f4(S.P1)} × ${rr} ÷ 12`, A ? 'We pay the invoice price (price plus accrued) and borrow it for the actual days at our funding rate.' : 'We pay the front-month price and borrow it for a month at our funding rate.');
+  line('Loss (gain) on principal repaid at par', f4(M.loss), D(M.loss), `− ${f6(S.ld)} × (${f4(S.P1)} − 100)`, 'Principal comes back at 100: a loss on a premium, a gain on a discount.');
+  line('Cost of waiting for the payment', f4(M.wait), D(M.wait), A ? `− (${Cn} + 100 × ${f6(S.ld)}) × (1 − ${fx(K.disc(S.own), 5)})` : `− (${Cn} + 100 × ${f6(S.ld)}) × (1 − ${fx(S.v, 5)})`, 'Coupon and principal arrive after the back settlement, so they are worth slightly less.');
+  line(`Carry from holding for the ${P}`, `<b>${f4(M.carry)}</b>`, `<b>${D(M.carry)}</b>`, `${f4(M.coupon)}${A ? ' ' + sgn(M.accr) : ''} ${sgn(M.fin)} ${sgn(M.loss)} ${sgn(M.wait)}`, 'What owning the pools and funding them ourselves earns. Price moves left out: they are the same either way.', 1);
+  sec(`4. Roll: one ${P} of rolling`);
+  line('Drop earned', f4(M.roll), D(M.roll), `${f4(M.drop)} × (1 − ${f6(S.ld)})`, 'Sell at the front price, buy back at the lower back price, on the face still outstanding after the paydown, so both strategies end the same size.');
+  line('Coupon, principal and financing', f4(0), D(0), '', 'None: no pools owned, nothing borrowed.');
+  line(`Income from rolling for the ${P}`, `<b>${f4(M.roll)}</b>`, `<b>${D(M.roll)}</b>`, '', 'Booked as a fair-value gain on the TBA, not as net interest income.', 1);
+  sec('5. Compare');
+  line(`Roll advantage for the ${P}`, `<b class="${cls(M.adv)}">${f4(M.adv)}</b>`, `<b class="${cls(M.adv)}">${D(M.adv)}</b>`, `${f4(M.roll)} − ${f4(M.carry)}`, 'Income from rolling minus carry from holding. Positive: rolling earns more.');
+  line('Roll advantage (32nds)', fx(M.adv32, 3), '', `${f4(M.adv)} × 32`, 'The same, in the units drops are quoted in.');
+  line('Roll advantage (bp a year, on the price)', `<span class="${cls(M.advBp)}">${fx(M.advBp, 2)}</span>`, '', A ? `${f4(M.adv)} ÷ ${f4(S.P1)} × 360 ÷ ${K.n} × 10,000` : `${f4(M.adv)} ÷ ${f4(S.P1)} × 12 × 10,000`, 'The advantage as an annual rate: what the decision rule compares with its threshold.');
+  line('Decision', `<span class="act ${r ? 'roll' : 'del'}">${r ? 'Roll' : 'Take delivery'}</span>`, '', `${fx(M.advBp, 2)} ${r ? '>' : '≤'} ${fx(m.threshold, 0)} bp`, 'On this period\'s economics alone. Rolling also moves income out of NII into fair-value gains.', 1);
+  sec('6. What the drop is telling you');
+  const Hs = K.carry(S.sofr, S.lm);
+  line('Break-even drop at SOFR (32nds)', fx(M.beSofr32, 3), '', A ? `carry at ${pc(S.sofr, 2)} and the market speed: ${f4(Hs.total)} ÷ (1 − ${f6(S.lm)}) × 32` : `[${Cn} − ${f4(S.P1)} × ${pc(S.sofr, 2)} ÷ 12 − ${f6(S.lm)} × (${f4(S.P1)} − 100) − (${Cn} + 100 × ${f6(S.lm)}) × (1 − ${fx(S.v, 5)})] ÷ (1 − ${f6(S.lm)}) × 32`, 'The drop at which rolling and holding earn the same when financing costs SOFR, at the market speed. A quoted drop above it means the roll is special.');
+  line('Break-even drop at our funding rate (32nds)', fx(M.beOwn32, 3), '', `${f4(M.carry)} ÷ (1 − ${f6(S.ld)}) × 32`, 'The drop we need to be indifferent, given our funding and the pools we would receive. Roll if the quote is above it.');
+  line('Financing rate implied by the quoted drop', pc(M.fImp, 3), '', A ? `solved: the rate at which the break-even drop at the market speed equals ${fx(S.d32, 3)}/32` : `12 × [((1 − ${f6(S.lm)}) × ${f4(M.back)} + (${Cn} + 100 × ${f6(S.lm)}) × ${fx(S.v, 5)}) ÷ ${f4(S.P1)} − 1]`, 'Rolling is borrowing at this rate.');
+  line('Specialness (bp)', `<span class="${cls(M.spec)}">${fx(M.spec, 2)}</span>`, '', `(${pc(S.sofr, 3)} − ${pc(M.fImp, 3)}) × 10,000`, 'SOFR minus the implied financing rate. Positive: the roll finances below SOFR.');
+  line('Implied financing against our funding rate (bp)', fx(M.vsOwn, 2), '', `(${pc(S.own, 3)} − ${pc(M.fImp, 3)}) × 10,000`, 'Positive favours rolling, before any difference in the pools received.');
+  line('Break-even specialness (bp)', fx(M.beSpec, 2), '', `${fx(M.spec, 2)} − ${fx(M.advBp, 2)}`, 'Rolling beats delivery when specialness is above this (approximate to a few tenths of a bp).');
+  if (A){ const Mg = ENGINE.month(x.p, Object.assign({}, m, {dates: 'grid'}));
+    line('Same position in whole months (worksheet)', `${sg(Mg.spec, 1)} bp`, '', `advantage ${sg(Mg.advBp, 1)} bp a year`, `What the worksheet convention would say. The difference, ${sg(M.spec - Mg.spec, 1)} bp of specialness, is the effect of the actual dates.`); }
+  $('workBody').innerHTML = L.join('');
+}
+
+function renderCompare(x, m, Sch){
+  const R = Sch.rows, sum = f => R.reduce((a, r) => a + f(r), 0), v = ST.view.cmp;
+  seg('cmpView', [['carry', 'Carry'], ['reported', 'Reported'], ['cash', 'Cash']], v, k => { ST.view.cmp = k; save(); calc(); });
+  const lines = {
+    carry: [['Coupon earned', sum(r => r.coupon), 0]].concat(m.dates === 'actual' ? [['Accrued interest: paid at front, held at back', sum(r => r.accr), 0]] : []).concat([['Financing cost', sum(r => r.fin), 0], ['Loss (gain) on principal at par', sum(r => r.loss), 0],
+      ['Cost of waiting for the payment', sum(r => r.wait), 0], ['Drop income', 0, sum(r => r.rollInc)], ['Carry / income', sum(r => r.carry), sum(r => r.rollInc), 1]]),
+    reported: [['Net interest income: coupon' + (m.dates === 'actual' ? ' and accrued interest' : ''), sum(r => r.coupon + r.accr), 0], ['Net interest income: premium (discount) on principal repaid', sum(r => r.loss), 0],
+      ['Funding expense, including the payment delay', sum(r => r.fin + r.wait), 0], ['NII after funding', sum(r => r.coupon + r.accr + r.loss + r.fin + r.wait), 0, 1],
+      ['Fair-value gains: drop income', 0, sum(r => r.rollInc)], ['Fair-value gains: price change', 0, sum(r => r.px)],
+      ['Reported income', sum(r => r.carry), sum(r => r.rollInc + r.px), 1]],
+    cash: [['Paid for pools (month 1)' + (m.dates === 'actual' ? ', with accrued interest' : ''), -(R[0].debtBegin + R[0].a1), 0], ['Borrowed to pay for them', R[0].debtBegin + R[0].a1, 0], ['Coupon received', sum(r => r.coupon), 0],
+      ['Principal received', sum(r => r.prin), 0], ['Debt repaid from principal', -sum(r => r.prin * x.p.price / 100), 0], ['Funding interest paid', sum(r => r.fin), 0],
+      ['Pair-off cash (drop + price change)', 0, sum(r => r.rollInc + r.px)], ['Net cash', sum(r => r.coupon + r.prin - r.prin * x.p.price / 100 + r.fin), sum(r => r.rollInc + r.px), 1]]}[v];
+  $('cmpBody').innerHTML = lines.map(([l, a, b, t]) => `<tr${t ? ' class="tot"' : ''}><td class="l">${l}</td><td>${usd(a)}</td><td>${usd(b)}</td><td class="${cls(b - a)}">${Math.abs(b - a) < 0.5 ? '0' : (b - a > 0 ? '+' : '') + usd(b - a)}</td></tr>`).join('');
+  $('cmpTitle').textContent = `Strategy comparison — ${posName(x.r)}`;
+  $('cmpSub').textContent = `Totals over ${m.horizon} month${m.horizon > 1 ? 's' : ''}${m.dates === 'actual' ? `, ${fd(R[0].per.t1, 1)} to ${fd(R[R.length - 1].per.t2, 1)}` : ''} · ${usdS(x.p.face * 1e6)} face · price move only enters the reported and cash views`;
+  const last = R[R.length - 1];
+  $('cmpNote').innerHTML = v === 'carry' ? 'The like-for-like measure: price changes are left out of both, so what remains is financing cost, delivered-pool quality and timing. This is the measure the decision uses.'
+    : v === 'reported' ? 'Where each strategy lands on the income statement. Rolling earns no NII: its income is fair-value gains, and the price change on the rolled TBA lands in earnings. <b>Delivered pools have the same price exposure but do not report it.</b>'
+    : `Dollars in and out. Delivery is paid for with debt, so day one nets to zero. At the end the delivered strategy holds ${usdS(last.faceEnd)} of pools against ${usdS(last.debtEnd)} of debt; the rolled one holds a TBA of the same face and no debt.`;
+}
+
+function renderBridge(x, m, Sch){
+  const M = x.M, R = Sch.rows, h = f => R.reduce((a, r) => a + r.parts[f], 0), near = Math.abs(Sch.margin) < 5;
+  tiles('brTiles', [['Specialness assumed, average', sg(Sch.sAvg) + ' bp', `month 1 ${sg(M.spec)} bp, fading to ${fx(m.lr, 0)} over ${fx(m.fade, 0)}m`],
+    ['Break-even specialness, horizon', fx(Sch.sBE, 1) + ' bp', 'rolling wins above this on average'],
+    ['Margin', sg(Sch.margin) + ' bp', near ? '<span style="color:var(--amber);font-weight:600">● watch</span> the answer turns on a few bp' : Sch.margin > 0 ? 'rolling ahead' : 'delivery ahead', near],
+    ['Break-even specialness, first period', fx(M.beSpec, 1) + ' bp', 'the worksheet\'s single-period figure']]);
+  const rows = [['Specialness', M.usd(M.parts.spec), h('spec')], ['Funding spread', M.usd(M.parts.fund), h('fund')], ['Delivered pools against the market', M.usd(M.parts.pool), h('pool')],
+    ['Total roll advantage', M.usd(M.adv), Sch.cum, 1]];
+  $('brBody').innerHTML = rows.map(([l, a, b, t]) => `<tr${t ? ' class="tot"' : ''}><td class="l">${l}</td><td class="${cls(a)}">${usd(a)}</td><td class="${cls(b)}">${usd(b)}</td></tr>`).join('');
+  $('brSub').textContent = `${posName(x.r)} · month 1 and the ${m.horizon}-month horizon · dollars`;
+}
+
+function renderSchedule(x, m, Sch){
+  const R = Sch.rows;
+  chart($('schChart'), {n: R.length, W: 1300, h: 240, yfmt: usdS, label: 'Roll advantage by month and cumulative', series: [
+    {bars: true, pts: R.map(r => [r.t, r.adv]), color: y => y >= 0 ? '#1F4E8C' : '#D9772B'}, {pts: R.map(r => [r.t, r.cum]), color: '#15202B', w: 2}]});
+  const c = v => `<td class="${cls(v)}">${usd(v)}</td>`;
+  const per = r => r.per ? `${fd(r.per.t1)} → ${fd(r.per.t2)} · ${r.per.n}d${r.per.src === 'estimate' ? ' <span class="natag ex">est.</span>' : ''}` : '<span class="note">whole month</span>';
+  $('schBody').innerHTML = R.map(r => `<tr><td>${r.t}</td><td class="l">${per(r)}</td><td>${usd(r.face)}</td><td>${fx(r.spec, 1)}</td><td>${pc(r.sofr, 2)}</td><td>${pc(r.f, 3)}</td><td>${fx(r.d32, 3)}</td>
+    <td>${usd(r.coupon)}</td><td>${usd(r.accr)}</td><td>${usd(r.prin)}</td><td>${usd(r.fin)}</td><td>${usd(r.loss)}</td><td>${usd(r.wait)}</td><td><b>${usd(r.carry)}</b></td><td><b>${usd(r.rollInc)}</b></td>${c(r.adv)}${c(r.cum)}</tr>`).join('')
+    + `<tr class="tot"><td class="l">Total</td><td></td><td></td><td></td><td></td><td></td><td></td>${['coupon', 'accr', 'prin', 'fin', 'loss', 'wait', 'carry', 'rollInc'].map(k => `<td>${usd(R.reduce((a, r) => a + r[k], 0))}</td>`).join('')}${c(Sch.cum)}${c(Sch.cum)}</tr>`;
+  $('schTitle').textContent = `Month by month — delivered and funded against rolled every month, ${posName(x.r)}`;
+  $('schSub').textContent = `${m.horizon} months${m.dates === 'actual' ? ' of roll periods on the settlement calendar' : ' (whole months)'} · specialness ${sg(R[0].spec)} bp in month 1 fading to ${fx(m.lr, 0)} bp · ${m.sofrPathArr.length ? 'SOFR path from month 2' : 'SOFR flat at ' + fx(m.sofr, 2) + '%'} · dollars`;
+}
+
+function renderBalance(x, Sch){
+  const R = Sch.rows, last = R[R.length - 1];
+  chart($('bsChart'), {n: R.length, h: 200, yfmt: usdS, label: 'Pools, debt and TBA face by month', series: [
+    {pts: R.map(r => [r.t, r.faceEnd]), color: '#1F4E8C', w: 2.2}, {pts: R.map(r => [r.t, r.debtEnd]), color: '#0B3A6E', w: 1.6, dash: '5 4'},
+    {pts: R.map(r => [r.t, r.faceEnd]), color: '#D9772B', w: 1.4, dash: '2 3'}]});
+  tiles('bsTiles', [['Debt to take delivery', usdS(R[0].debtBegin), 'month 1, at the front price'], ['Debt at the end', usdS(last.debtEnd), 'repaid as principal comes back'],
+    ['Rolled: debt', '$0', 'no pools, nothing borrowed'], ['Face at the end', usdS(last.faceEnd), 'same for both strategies']]);
+  $('bsSub').textContent = `End of each month · ${posName(x.r)} · the rolled position is sized to match the delivered pools, so their lines overlap`;
+}
+
+function renderCash(x, Sch){
+  const R = Sch.rows, v = ST.view.cf, P = x.p.price / 100;
+  seg('cfView', [['deliver', 'Take delivery'], ['roll', 'Roll'], ['diff', 'Roll − deliver']], v, k => { ST.view.cf = k; save(); calc(); });
+  const del = r => ({paid: r.t === 1 ? -(r.debtBegin + r.a1) : 0, borrow: r.t === 1 ? r.debtBegin + r.a1 : 0, cpn: r.coupon, prin: r.prin, repay: -r.prin * P, int: r.fin});
+  const net = d => d.paid + d.borrow + d.cpn + d.prin + d.repay + d.int;
+  if (v === 'deliver'){ $('cfHead').innerHTML = '<tr><th>Month</th><th>Paid for pools</th><th>Borrowed</th><th>Coupon</th><th>Principal</th><th>Debt repaid</th><th>Funding interest</th><th>Net cash</th></tr>';
+    $('cfBody').innerHTML = R.map(r => { const d = del(r); return `<tr><td>${r.t}</td><td>${usd(d.paid)}</td><td>${usd(d.borrow)}</td><td>${usd(d.cpn)}</td><td>${usd(d.prin)}</td><td>${usd(d.repay)}</td><td>${usd(d.int)}</td><td><b>${usd(net(d))}</b></td></tr>`; }).join(''); }
+  else if (v === 'roll'){ $('cfHead').innerHTML = '<tr><th>Month</th><th>TBA face</th><th>Drop (32nds)</th><th>Drop income</th><th>Price change</th><th>Pair-off cash</th></tr>';
+    $('cfBody').innerHTML = R.map(r => `<tr><td>${r.t}</td><td>${usd(r.face)}</td><td>${fx(r.d32, 3)}</td><td>${usd(r.rollInc)}</td><td>${usd(r.px)}</td><td><b>${usd(r.rollInc + r.px)}</b></td></tr>`).join(''); }
+  else { $('cfHead').innerHTML = '<tr><th>Month</th><th>Take delivery: net cash</th><th>Roll: pair-off cash</th><th>Roll − deliver</th><th>Cumulative</th></tr>'; let cum = 0;
+    $('cfBody').innerHTML = R.map(r => { const a = net(del(r)), b = r.rollInc + r.px; cum += b - a; return `<tr><td>${r.t}</td><td>${usd(a)}</td><td>${usd(b)}</td><td class="${cls(b - a)}">${usd(b - a)}</td><td class="${cls(cum)}">${usd(cum)}</td></tr>`; }).join(''); }
+  $('cfSub').textContent = `${posName(x.r)} · by month · dollars`;
+}
+
+function renderSensA(x, m){
+  const drops = parseList(ST.sens.drops).filter(isFinite), cprs = parseList(ST.sens.cprs).filter(v => isFinite(v) && v >= 0 && v < 100), v = ST.view.sa;
+  seg('saView', [['adv', 'Roll advantage (32nds a month)'], ['fin', 'Implied financing rate']], v, k => { ST.view.sa = k; save(); calc(); });
+  if (!drops.length || !cprs.length){ $('saHead').innerHTML = ''; $('saBody').innerHTML = '<tr><td class="l">Enter at least one drop and one speed.</td></tr>'; return; }
+  const G = ENGINE.sensDropCpr(x.p, m, drops, cprs), di = nearest(drops, x.p.drop), ci = nearest(cprs, x.p.cprMkt);
+  $('saHead').innerHTML = `<tr><th class="l">Drop (32nds) \\ CPR</th>${cprs.map(c => `<th>${fx(c, c % 1 ? 1 : 0)}%</th>`).join('')}</tr>`;
+  $('saBody').innerHTML = drops.map((d, i) => `<tr><td class="l">${String(+d.toFixed(3))}</td>${G[i].map((g, j) => { const cur = i === di && j === ci ? ' cur' : '';
+    return v === 'adv' ? `<td class="hm${cur}" style="background:${heat(g.adv32, 0.5)}">${sg(g.adv32, 3)}</td>` : `<td class="hm${cur}" style="background:${heat(m.sofr / 100 - g.fImp, 0.003)}">${pc(g.fImp, 3)}</td>`; }).join('')}</tr>`).join('');
+  $('saSub').textContent = `${posName(x.r)} at ${fx(x.p.price, 3)} · the pools received prepay at the same speed as the market here · debt spread ${sg(m.spread, 0)} bp`;
+  $('saNote').innerHTML = v === 'adv' ? 'Positive (blue): roll. Negative (orange): take delivery. Outlined: closest to the position\'s quote and market speed.'
+    : `Lower is better for rolling. Blue: below SOFR (${fx(m.sofr, 2)}%), the roll is special. Above par, faster prepayments make holding worse, so the same drop implies cheaper financing; below par the direction reverses.`;
+}
+
+function renderSensB(x, m){
+  const specs = parseList(ST.sens.specs).filter(isFinite), mults = parseList(ST.sens.mults).filter(v => isFinite(v) && v > 0);
+  if (!specs.length || !mults.length){ $('sbHead').innerHTML = ''; $('sbBody').innerHTML = '<tr><td class="l">Enter at least one specialness and one multiplier.</td></tr>'; return; }
+  const G = ENGINE.sensSpecSpeed(x.p, m, specs, mults), si = nearest(specs, x.M.spec), mi = nearest(mults, x.p.cprDel / Math.max(x.p.cprMkt, 1e-9));
+  $('sbHead').innerHTML = `<tr><th class="l">Delivered ÷ market \\ specialness</th>${specs.map(s => `<th>${sg(s, 0)} bp</th>`).join('')}</tr>`;
+  $('sbBody').innerHTML = mults.map((u, i) => `<tr><td class="l">${fx(u, 2)}×${u === 1 ? ' (same pools)' : ''}</td>${G[i].map((g, j) => `<td class="hm${i === mi && j === si ? ' cur' : ''}" style="background:${heat(g, 40)}">${sg(g, 1)}</td>`).join('')}</tr>`).join('');
+  $('sbSub').textContent = `${posName(x.r)} at ${fx(x.p.price, 3)} · next month's roll · bp a year · debt spread ${sg(m.spread, 0)} bp · market speed ${fx(x.p.cprMkt, 1)} CPR`;
+}
+
+// ---------------------------------------------------------------- settlement calendar card
+const CLASSES = ['A', 'B', 'C', 'D'];
+function renderCalMap(){
+  $('calMap').innerHTML = ['30Y', '20Y', '15Y'].map(pr => `<div class="fld"><label class="lbl" for="cls-${pr}">UMBS ${pr} settles in</label>
+    <select id="cls-${pr}" data-cls="${pr}">${CLASSES.map(c => `<option value="${c}" ${ST.classOf[pr] === c ? 'selected' : ''}>Class ${c}</option>`).join('')}</select></div>
+    <div class="fld"><label class="lbl" for="pay-${pr}">UMBS ${pr} pays on day</label>
+    <input type="number" id="pay-${pr}" data-pay="${pr}" min="1" max="31" step="1" value="${esc(ST.payDay[pr])}"></div>`).join('');
+  $('calMap').onchange = e => { const pr = e.target.dataset.cls; if (!pr) return; ST.classOf[pr] = e.target.value; save(); calc(); };
+  $('calMap').oninput = e => { const pr = e.target.dataset.pay; if (!pr) return; ST.payDay[pr] = e.target.value; save(); calc(); };
+}
+function calMonths(m){ const start = ENGINE.dates.ymAdd(m.asOf.slice(0, 7), -1), n = Math.max(m.horizon || 12, 12) + 4;
+  return Array.from({length: n}, (_, i) => ENGINE.dates.ymAdd(start, i)); }
+function renderCal(m, sel){
+  const cal = m.cal, months = calMonths(m), used = new Set();
+  if (sel && sel.ok && m.dates === 'actual'){ const cls = ST.classOf[sel.p.product] || 'A';
+    ENGINE.periods(sel.p, m, m.horizon).forEach(q => { used.add(q.t1.slice(0, 7) + cls); used.add(q.t2.slice(0, 7) + cls); }); }
+  $('calBody').innerHTML = months.map(ym => { const srcs = new Set();
+    const cells = CLASSES.map(c => { const s = ENGINE.dates.settle(cal, c, ym); srcs.add(s.src);
+      return `<td class="${used.has(ym + c) ? 'cur' : ''}" title="${s.src === 'estimate' ? `Estimated${s.from ? ' from ' + fym(s.from) : ''}: not published` : 'From the ' + s.src + ' calendar'}">${fd(s.settle)}<span style="display:block;font-size:10px;color:var(--muted)">notify ${fd(s.notify)}</span></td>`; }).join('');
+    const tag = [...srcs].map(s => s === 'estimate' ? '<span class="natag ex">estimated</span>' : s === 'SIFMA' ? '<span class="natag ok">SIFMA</span>' : `<span class="natag feed">${esc(s)}</span>`).join(' ');
+    return `<tr${ym === m.asOf.slice(0, 7) ? ' class="sel"' : ''}><td class="l">${fym(ym)}</td>${cells}<td class="l">${tag}</td></tr>`; }).join('');
+  const imp = Object.keys(ST.calImport).length, last = Object.keys(cal).filter(k => cal[k].src !== 'estimate').sort().pop();
+  $('calSub').textContent = `Published through ${last ? fym(last) : '—'}${imp ? ` · ${imp} month${imp > 1 ? 's' : ''} imported` : ''} · later months estimated · ${m.dates === 'actual' ? 'outlined: the dates used for ' + (sel ? posName(sel.r) : 'the shown position') : 'not used while the day count is whole months'}`;
+}
+function importCal(text, src){
+  const {cal, bad} = parseCal(text, src), n = Object.keys(cal).length;
+  if (!n) throw new Error('no calendar rows found (columns: settlement_month, date_type, class_a, class_b, class_c, class_d)');
+  for (const ym in cal){ const cur = ST.calImport[ym] || {src}; cur.src = src; CLASSES.forEach(c => { if (cal[ym][c]) cur[c] = Object.assign(cur[c] || {}, cal[ym][c]); }); ST.calImport[ym] = cur; }
+  save(); calc(); return {n, bad};
+}
+function calCsv(){ const {m} = market(), rows = [['settlement_month', 'date_type', 'class_a', 'class_b', 'class_c', 'class_d', 'source']];
+  calMonths(m).forEach(ym => { const s = CLASSES.map(c => ENGINE.dates.settle(m.cal, c, ym)), src = [...new Set(s.map(x => x.src))].join('/');
+    rows.push([ym, 'notification', ...s.map(x => x.notify), src], [ym, 'settlement', ...s.map(x => x.settle), src]); });
+  download('settlement_calendar.csv', csv(rows)); }
+
+// ---------------------------------------------------------------- data feeds
+const FEEDS = [
+  {key: 'sofr', label: 'SOFR', kind: 'json', apply: (val, date) => { const v = Number(val); if (!isFinite(v)) throw new Error('the value at that path is not a number');
+      ST.market.sofr = String(v); $('mSofr').value = ST.market.sofr; ST.sofrSrc = {kind: 'feed', date: date || new Date().toISOString().slice(0, 10)}; }},
+  {key: 'sofrPath', label: 'SOFR path (forward)', kind: 'json', apply: val => { if (!Array.isArray(val)) throw new Error('expected an array of monthly rates');
+      ST.market.sofrPath = val.map(Number).filter(isFinite).join(', '); $('mPath').value = ST.market.sofrPath; }},
+  {key: 'quotes', label: 'Roll quotes', kind: 'csv or json', apply: (val, date, text) => { const rows = Array.isArray(val) ? val : quotesFromCsv(text);
+      if (!rows.length) throw new Error('no quote rows found'); setQuotes(rows, 'feed'); }},
+  {key: 'calendar', label: 'Settlement calendar', kind: 'csv (SIFMA layout)', apply: (val, date, text) => { importCal(text, 'feed'); }}];
+const getPath = (o, p) => !p ? o : p.split('.').reduce((a, k) => a == null ? undefined : a[k], o);
+async function fetchFeed(key){
+  const F = FEEDS.find(f => f.key === key), cfg = ST.feeds[key], st = $('fst-' + key);
+  if (!cfg.url){ st.textContent = 'No URL set.'; return false; }
+  st.textContent = 'Fetching…';
+  try {
+    const res = await fetch(cfg.url, {headers: {Accept: 'application/json, text/csv, */*'}});
+    if (!res.ok) throw new Error(`the server answered ${res.status}`);
+    const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch (e) {}
+    if (json == null && F.kind === 'json') throw new Error('the response is not JSON');
+    const val = json != null ? getPath(json, cfg.valuePath) : null, date = json != null ? getPath(json, cfg.datePath) : null;
+    if (json != null && val === undefined) throw new Error(`nothing at ${cfg.valuePath}`);
+    F.apply(val, date, text);
+    cfg.last = new Date().toISOString(); st.innerHTML = `<span class="natag ok">updated</span> ${new Date().toLocaleString()}${date ? ' · value dated ' + esc(date) : ''}`;
+    save(); calc(); return true;
+  } catch (e) {
+    st.innerHTML = `<span class="dn">Failed: ${esc(e.message === 'Failed to fetch' ? 'the browser could not read this URL (offline, or the site does not allow cross-site reads)' : e.message)}.</span>`;
+    return false;
+  }
+}
+function renderFeeds(){
+  $('feedRows').innerHTML = FEEDS.map(F => { const c = ST.feeds[F.key];
+    return `<div class="feedrow"><span><b>${F.label}</b><br><span class="note">${F.kind}</span></span>
+      <input type="text" data-feed="${F.key}" data-f="url" value="${esc(c.url)}" placeholder="URL" aria-label="${F.label} URL">
+      <span style="display:flex;gap:6px"><input type="text" data-feed="${F.key}" data-f="valuePath" value="${esc(c.valuePath)}" placeholder="value path" aria-label="${F.label} value path">
+       <input type="text" data-feed="${F.key}" data-f="datePath" value="${esc(c.datePath)}" placeholder="date path" aria-label="${F.label} date path"></span>
+      <button class="tb" type="button" data-fetch="${F.key}">Fetch</button>
+      <span class="note" id="fst-${F.key}" style="grid-column:2/-1">${c.last ? 'Last updated ' + new Date(c.last).toLocaleString() : ''}</span></div>`; }).join('');
+  $('feedRows').oninput = e => { const k = e.target.dataset.feed; if (k){ ST.feeds[k][e.target.dataset.f] = e.target.value.trim(); save(); } };
+  $('feedRows').onclick = e => { const k = e.target.dataset.fetch; if (k) fetchFeed(k); };
+  $('feedAuto').checked = !!ST.feedAuto; $('feedAuto').onchange = e => { ST.feedAuto = e.target.checked; save(); };
+}
+
+// ---------------------------------------------------------------- quotes CSV
+const QCOLS = ['product', 'coupon', 'face_mm', 'price', 'drop_32nds', 'market_cpr', 'delivered_cpr', 'sched_pct'];
+function quotesFromCsv(text){
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim()); if (lines.length < 2) return [];
+  const split = l => { const out = []; let cur = '', q = false; for (const ch of l){ if (ch === '"') q = !q; else if (ch === ',' && !q){ out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(s => s.trim()); };
+  const head = split(lines[0]).map(h => h.toLowerCase().replace(/[^a-z_]/g, ''));
+  return lines.slice(1).map(l => { const v = split(l), o = {}; head.forEach((h, i) => { o[h] = v[i]; }); return o; });
+}
+function setQuotes(rows, src){
+  let id = 0; const prod = p => { const s = String(p || '30Y').toUpperCase().replace(/[^0-9Y]/g, ''); return ['30Y', '20Y', '15Y'].includes(s) ? s : s.replace(/Y?$/, 'Y'); };
+  ST.positions = rows.map(o => { const p = prod(o.product); return {id: ++id, product: ['30Y', '20Y', '15Y'].includes(p) ? p : '30Y', coupon: String(o.coupon ?? ''),
+    face: String(o.face_mm ?? o.face ?? '100'), price: String(o.price ?? ''), drop: String(o.drop_32nds ?? o.drop ?? ''), cprMkt: String(o.market_cpr ?? o.cpr ?? ''),
+    cprDel: String(o.delivered_cpr ?? o.market_cpr ?? o.cpr ?? ''), sched: String(o.sched_pct ?? SCHED[p] ?? '0.10'), src}; });
+  ST.sel = 1; renderPositions();
+}
+
+// ---------------------------------------------------------------- wiring
+function wire(){
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-collapse]'); if (b){ const c = b.closest('.card'); c.classList.toggle('collapsed'); b.textContent = c.classList.contains('collapsed') ? '+' : '–'; return; }
+    const c = e.target.closest('[data-csv]'); if (c){ cardCsv(c.closest('.card')); return; }
+    const tr = e.target.closest('#decBody tr.pick'); if (tr){ ST.sel = +tr.dataset.id; save(); renderPositions(); calc(); $('cWork').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+  });
+  ['saDrops', 'saCprs', 'sbSpecs', 'sbMults'].forEach((id, i) => { const k = ['drops', 'cprs', 'specs', 'mults'][i]; $(id).value = ST.sens[k];
+    $(id).addEventListener('input', e => { ST.sens[k] = e.target.value; save(); calc(); }); });
+  $('bExport').onclick = () => download(`roll_or_deliver_inputs_${ST.asOf || 'undated'}.json`, JSON.stringify(ST, null, 2), 'application/json');
+  $('bImport').onclick = () => $('fImport').click();
+  $('fImport').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text());
+      if (!o.market || !Array.isArray(o.positions)) throw new Error('not an inputs file'); ST = Object.assign(clone(EXAMPLE), o); save(); boot(); toast('Inputs loaded from ' + f.name); }
+    catch (err) { toast('Could not read that file: ' + err.message); } e.target.value = ''; };
+  $('bQuotes').onclick = () => $('fQuotes').click();
+  $('fQuotes').onchange = async e => { const f = e.target.files[0]; if (!f) return; const rows = quotesFromCsv(await f.text());
+    if (!rows.length) toast('No rows found. Use the CSV template\'s columns.'); else { setQuotes(rows, 'import'); save(); calc(); toast(`${rows.length} position${rows.length > 1 ? 's' : ''} imported`); } e.target.value = ''; };
+  $('bTemplate').onclick = () => download('roll_quotes_template.csv', csv([QCOLS, ['30Y', '5.5', '100', '100-16', '3.25', '8', '8', '0.10'], ['15Y', '5.0', '75', '100.25', '1+', '9', '9', '0.36']]));
+  $('bResults').onclick = () => { const {m} = market(), rows = [['position', 'face', 'front_settle', 'back_settle', 'decide_by', 'days', 'back_price', 'implied_financing_pct', 'specialness_bp', 'breakeven_drop_sofr_32nds', 'breakeven_drop_own_32nds',
+      'advantage_32nds', 'advantage_bp', 'advantage_usd_month', 'breakeven_specialness_bp', 'signal']];
+    ST.positions.forEach(r => { const {p, bad} = position(r); if (Object.keys(bad).length) return; const M = ENGINE.month(p, m);
+      rows.push([posName(r), p.face * 1e6, M.per ? M.per.t1 : 'whole month', M.per ? M.per.t2 : '', M.per ? M.per.notify : '', M.per ? M.per.n : '', M.back.toFixed(6), (M.fImp * 100).toFixed(4), M.spec.toFixed(2), M.beSofr32.toFixed(4), M.beOwn32.toFixed(4), M.adv32.toFixed(4), M.advBp.toFixed(2), M.usd(M.adv).toFixed(0), M.beSpec.toFixed(2), M.advBp > m.threshold ? 'roll' : 'take delivery']); });
+    const sel = ST.positions.find(r => r.id === ST.sel), sp = sel && position(sel);
+    if (sp && !Object.keys(sp.bad).length){ rows.push([], ['schedule for', posName(sel)], ['month', 'face', 'specialness_bp', 'sofr_pct', 'drop_32nds', 'coupon', 'principal', 'financing', 'loss_at_par', 'waiting', 'carry', 'drop_income', 'advantage', 'cumulative']);
+      ENGINE.schedule(sp.p, m).rows.forEach(r => rows.push([r.t, r.face.toFixed(0), r.spec.toFixed(2), (r.sofr * 100).toFixed(4), r.d32.toFixed(4), ...['coupon', 'prin', 'fin', 'loss', 'wait', 'carry', 'rollInc', 'adv', 'cum'].map(k => r[k].toFixed(2))])); }
+    download(`roll_or_deliver_results_${ST.asOf || 'undated'}.csv`, csv(rows)); };
+  $('bReset').onclick = () => { if (!confirm('Replace every input with the example values?')) return; const feeds = ST.feeds; ST = clone(EXAMPLE); ST.feeds = feeds; save(); boot(); };
+  $('bSofrFeed').onclick = () => fetchFeed('sofr');
+  $('bCalImport').onclick = () => $('fCal').click();
+  $('fCal').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { const r = importCal(await f.text(), 'imported'); toast(`${r.n} month${r.n > 1 ? 's' : ''} of settlement dates imported${r.bad.length ? ` · rows skipped: ${r.bad.join(', ')}` : ''}`); }
+    catch (err) { toast('Could not read that calendar: ' + err.message); } e.target.value = ''; };
+  $('bCalClear').onclick = () => { ST.calImport = {}; save(); calc(); toast('Imported dates cleared: SIFMA\'s published calendar and estimates are back.'); };
+  $('bCalCsv').onclick = calCsv;
+}
+function boot(){
+  document.querySelectorAll('[data-m]').forEach(el => { el.value = ST.market[el.dataset.m] ?? ''; });
+  $('asOf').value = ST.asOf || '';
+  ['saDrops', 'saCprs', 'sbSpecs', 'sbMults'].forEach((id, i) => { $(id).value = ST.sens[['drops', 'cprs', 'specs', 'mults'][i]]; });
+  renderPositions(); renderFeeds(); renderCalMap(); calc();
+}
+bindMarket(); wirePositions(); wire(); boot();
+if (ST.feedAuto) FEEDS.forEach(F => { if (ST.feeds[F.key].url) fetchFeed(F.key); });
+</script>
+</body>
+</html>
